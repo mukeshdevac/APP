@@ -55,8 +55,8 @@ class INA219:
     def set_calibration_32V_2A(self):
         self._cal_value = 4096
         self._write_register(_REG_CALIBRATION, self._cal_value)
-        # Config: 32V Range, +/-320mV Gain, 16-sample hardware averaging (0x3DEF), Continuous Mode
-        self._write_register(_REG_CONFIG, 0x3DEF)
+        # Config: 32V Range, +/-320mV Gain, 128-sample hardware averaging (0x3FFF), Continuous Mode
+        self._write_register(_REG_CONFIG, 0x3FFF)
 
     def get_bus_voltage_V(self):
         try:

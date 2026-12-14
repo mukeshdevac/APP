@@ -466,7 +466,10 @@ export const defineCustomBlocks = () => {
                     ["M2 IN2 (D26)", "26"], 
                     ["M3 IN1 (D25)", "25"], 
                     ["M3 IN2 (D23)", "23"],
-                    ["BUZZER (D33)", "33"]
+                    ["BUZZER (D33)", "33"],
+                    ["UART2 TX (D17)", "17"],
+                    ["UART2 RX (D16)", "16"],
+                    ["WS2812B (D15)", "15"]
                 ]), "PIN")
                 .appendField("to")
                 .appendField(new Blockly.FieldDropdown([["HIGH (1)", "1"], ["LOW (0)", "0"]]), "STATE");
@@ -495,8 +498,10 @@ export const defineCustomBlocks = () => {
                     ["SN3 (D32)", "32"],
                     ["OUT1 (D4)", "4"],
                     ["OUT2 (D5)", "5"],
-                    ["BTN1 (D16)", "16"],
-                    ["BTN2 (D17)", "17"],
+                    ["BTN1 Start (D36)", "36"],
+                    ["BTN2 Screen (D39)", "39"],
+                    ["UART2 RX (D16)", "16"],
+                    ["UART2 TX (D17)", "17"],
                     ["S1 (D18)", "18"],
                     ["S2 (D19)", "19"],
                     ["BUZZER (D33)", "33"]
@@ -521,6 +526,8 @@ export const defineCustomBlocks = () => {
                 .appendField(new Blockly.FieldDropdown([
                     ["OUT1 (D4)", "4"],
                     ["OUT2 (D5)", "5"],
+                    ["UART2 TX (D17)", "17"],
+                    ["UART2 RX (D16)", "16"],
                     ["S1 (D18)", "18"],
                     ["S2 (D19)", "19"],
                     ["BUZZER (D33)", "33"]
@@ -557,6 +564,163 @@ export const defineCustomBlocks = () => {
         return `sys_led.value(${state})\n`;
     };
 
+    // --- ONBOARD WS2812B RGB LED (D15) ---
+    Blockly.Blocks['esp32_ws2812_rgb'] = {
+        init: function () {
+            this.appendDummyInput()
+                .appendField("RGB LED (D15)");
+            this.appendValueInput("R")
+                .setCheck("Number")
+                .appendField("R");
+            this.appendValueInput("G")
+                .setCheck("Number")
+                .appendField("G");
+            this.appendValueInput("B")
+                .setCheck("Number")
+                .appendField("B");
+            this.setInputsInline(true);
+            this.setPreviousStatement(true, null);
+            this.setNextStatement(true, null);
+            this.setColour('#EC4899');
+            this.setTooltip("Set onboard WS2812B RGB LED color on GPIO15 (R, G, B from 0 to 255).");
+        }
+    };
+
+    pythonGenerator.forBlock['esp32_ws2812_rgb'] = function (block) {
+        const r = pythonGenerator.valueToCode(block, 'R', pythonGenerator.ORDER_ATOMIC) || '0';
+        const g = pythonGenerator.valueToCode(block, 'G', pythonGenerator.ORDER_ATOMIC) || '0';
+        const b = pythonGenerator.valueToCode(block, 'B', pythonGenerator.ORDER_ATOMIC) || '0';
+        return `ten.set_rgb(int(${r}), int(${g}), int(${b}))\n`;
+    };
+
+    const RGB_PRESET_OPTIONS = [
+        ["Red", "255,0,0"],
+        ["Green", "0,255,0"],
+        ["Blue", "0,0,255"],
+        ["Yellow", "255,200,0"],
+        ["Cyan", "0,255,255"],
+        ["Magenta", "255,0,255"],
+        ["Orange", "255,80,0"],
+        ["Purple", "140,0,255"],
+        ["White", "180,180,180"],
+        ["Off", "0,0,0"]
+    ];
+
+    Blockly.Blocks['esp32_ws2812_preset'] = {
+        init: function () {
+            this.appendDummyInput()
+                .appendField("RGB LED Set Color")
+                .appendField(new Blockly.FieldDropdown(RGB_PRESET_OPTIONS), "COLOR");
+            this.setPreviousStatement(true, null);
+            this.setNextStatement(true, null);
+            this.setColour('#EC4899');
+            this.setTooltip("Set onboard WS2812B RGB LED (D15) to a preset color.");
+        }
+    };
+
+    pythonGenerator.forBlock['esp32_ws2812_preset'] = function (block) {
+        const rgb = block.getFieldValue('COLOR') || '0,0,0';
+        return `ten.set_rgb(${rgb})\n`;
+    };
+
+    Blockly.Blocks['esp32_ws2812_off'] = {
+        init: function () {
+            this.appendDummyInput()
+                .appendField("RGB LED Off (D15)");
+            this.setPreviousStatement(true, null);
+            this.setNextStatement(true, null);
+            this.setColour('#EC4899');
+            this.setTooltip("Turn off onboard WS2812B RGB LED (D15).");
+        }
+    };
+
+    pythonGenerator.forBlock['esp32_ws2812_off'] = function () {
+        return `ten.rgb_off()\n`;
+    };
+
+    Blockly.Blocks['esp32_ws2812_fade'] = {
+        init: function () {
+            this.appendDummyInput()
+                .appendField("RGB LED Fade")
+                .appendField(new Blockly.FieldDropdown(RGB_PRESET_OPTIONS), "FROM")
+                .appendField("to")
+                .appendField(new Blockly.FieldDropdown([
+                    ["Blue", "0,0,255"],
+                    ["Green", "0,255,0"],
+                    ["Red", "255,0,0"],
+                    ["Yellow", "255,200,0"],
+                    ["Cyan", "0,255,255"],
+                    ["Magenta", "255,0,255"],
+                    ["Orange", "255,80,0"],
+                    ["Purple", "140,0,255"],
+                    ["White", "180,180,180"],
+                    ["Off", "0,0,0"]
+                ]), "TO")
+                .appendField("steps")
+                .appendField(new Blockly.FieldNumber(40, 2, 255, 1), "STEPS")
+                .appendField("delay")
+                .appendField(new Blockly.FieldNumber(30, 5, 500, 1), "DELAY")
+                .appendField("ms");
+            this.setInputsInline(true);
+            this.setPreviousStatement(true, null);
+            this.setNextStatement(true, null);
+            this.setColour('#EC4899');
+            this.setTooltip("Smoothly fade onboard WS2812B RGB LED (D15) from one color to another.");
+        }
+    };
+
+    pythonGenerator.forBlock['esp32_ws2812_fade'] = function (block) {
+        const from = (block.getFieldValue('FROM') || '255,0,0').split(',');
+        const to = (block.getFieldValue('TO') || '0,0,255').split(',');
+        const steps = block.getFieldValue('STEPS') || 40;
+        const delayMs = block.getFieldValue('DELAY') || 30;
+        pythonGenerator.definitions_['fn_rgb_fade'] = `
+def _rgb_fade(r1, g1, b1, r2, g2, b2, steps=40, delay_ms=30):
+    for _s in range(int(steps) + 1):
+        if not ten.is_running():
+            break
+        _t = _s / max(1, int(steps))
+        ten.set_rgb(int(r1 + (r2 - r1) * _t), int(g1 + (g2 - g1) * _t), int(b1 + (b2 - b1) * _t))
+        ten.delay(int(delay_ms))
+`;
+        return `_rgb_fade(${from[0]}, ${from[1]}, ${from[2]}, ${to[0]}, ${to[1]}, ${to[2]}, ${steps}, ${delayMs})\n`;
+    };
+
+    Blockly.Blocks['esp32_ws2812_blink'] = {
+        init: function () {
+            this.appendDummyInput()
+                .appendField("RGB LED Blink")
+                .appendField(new Blockly.FieldDropdown(RGB_PRESET_OPTIONS), "COLOR")
+                .appendField("times")
+                .appendField(new Blockly.FieldNumber(3, 1, 50, 1), "TIMES")
+                .appendField("delay")
+                .appendField(new Blockly.FieldNumber(250, 20, 5000, 10), "DELAY")
+                .appendField("ms");
+            this.setInputsInline(true);
+            this.setPreviousStatement(true, null);
+            this.setNextStatement(true, null);
+            this.setColour('#EC4899');
+            this.setTooltip("Blink onboard WS2812B RGB LED (D15).");
+        }
+    };
+
+    pythonGenerator.forBlock['esp32_ws2812_blink'] = function (block) {
+        const rgb = block.getFieldValue('COLOR') || '255,0,0';
+        const times = block.getFieldValue('TIMES') || 3;
+        const delayMs = block.getFieldValue('DELAY') || 250;
+        pythonGenerator.definitions_['fn_rgb_blink'] = `
+def _rgb_blink(r, g, b, times=3, delay_ms=250):
+    for _ in range(int(times)):
+        if not ten.is_running():
+            break
+        ten.set_rgb(r, g, b)
+        ten.delay(int(delay_ms))
+        ten.rgb_off()
+        ten.delay(int(delay_ms))
+`;
+        return `_rgb_blink(${rgb}, ${times}, ${delayMs})\n`;
+    };
+
     // --- ANALOG & PWM BLOCKS ---
     Blockly.Blocks['esp32_analog_read'] = {
         init: function () {
@@ -565,8 +729,7 @@ export const defineCustomBlocks = () => {
                 .appendField(new Blockly.FieldDropdown([
                     ["SN1 (D34)", "34"],
                     ["SN2 (D35)", "35"],
-                    ["SN3 (D32)", "32"],
-                    ["SN4 / VBAT (D36)", "36"]
+                    ["SN3 (D32)", "32"]
                 ]), "PIN")
                 .appendField("Raw (0-4095)");
             this.setOutput(true, "Number");
@@ -589,8 +752,7 @@ export const defineCustomBlocks = () => {
                 .appendField(new Blockly.FieldDropdown([
                     ["SN1 (D34)", "34"],
                     ["SN2 (D35)", "35"],
-                    ["SN3 (D32)", "32"],
-                    ["SN4 (D36)", "36"]
+                    ["SN3 (D32)", "32"]
                 ]), "PIN")
                 .appendField("(Volts)");
             this.setOutput(true, "Number");
@@ -670,7 +832,7 @@ export const defineCustomBlocks = () => {
         init: function () {
             this.appendDummyInput()
                 .appendField("Sensor")
-                .appendField(new Blockly.FieldDropdown([["1 (D34)", "1"], ["2 (D35)", "2"], ["3 (D32)", "3"], ["4 (D4)", "4"]]), "PORT")
+                .appendField(new Blockly.FieldDropdown([["1 (D34)", "1"], ["2 (D35)", "2"], ["3 (D32)", "3"]]), "PORT")
                 .appendField("(%)");
             this.setOutput(true, "Number");
             this.setColour('#4CBFE6');
@@ -692,9 +854,9 @@ export const defineCustomBlocks = () => {
             this.appendDummyInput()
                 .appendField("Read Ultrasonic Sensor")
                 .appendField("Trigger")
-                .appendField(new Blockly.FieldDropdown([["OUT1 (D23)", "23"], ["OUT2 (D5)", "5"], ["SN4 (D4)", "4"]]), "TRIG")
+                .appendField(new Blockly.FieldDropdown([["UART2 TX (D17)", "17"], ["UART2 RX (D16)", "16"], ["OUT1 (D4)", "4"], ["OUT2 (D5)", "5"]]), "TRIG")
                 .appendField("Echo")
-                .appendField(new Blockly.FieldDropdown([["SN3 (D32)", "32"], ["SN4 (D4)", "4"]]), "ECHO");
+                .appendField(new Blockly.FieldDropdown([["UART2 RX (D16)", "16"], ["UART2 TX (D17)", "17"], ["SN3 (D32)", "32"]]), "ECHO");
             this.setOutput(true, "Number");
             this.setColour('#4CBFE6');
             this.setTooltip("Read distance in cm");
@@ -828,7 +990,7 @@ def ${funcName}():
         init: function () {
             this.appendDummyInput()
                 .appendField("View Sensor")
-                .appendField(new Blockly.FieldDropdown([["1 (D34)", "1"], ["2 (D35)", "2"], ["3 (D32)", "3"], ["4 (D4)", "4"]]), "PORT")
+                .appendField(new Blockly.FieldDropdown([["1 (D34)", "1"], ["2 (D35)", "2"], ["3 (D32)", "3"]]), "PORT")
                 .appendField("as % on OLED Line")
                 .appendField(new Blockly.FieldDropdown([["0", "0"], ["1", "10"], ["2", "20"], ["3", "30"], ["4", "40"], ["5", "50"]]), "LINE");
             this.setPreviousStatement(true, null);
@@ -850,7 +1012,7 @@ def ${funcName}():
         init: function () {
             this.appendDummyInput()
                 .appendField("View Sensor")
-                .appendField(new Blockly.FieldDropdown([["1 (D34)", "1"], ["2 (D35)", "2"], ["3 (D32)", "3"], ["4 (D4)", "4"]]), "PORT")
+                .appendField(new Blockly.FieldDropdown([["1 (D34)", "1"], ["2 (D35)", "2"], ["3 (D32)", "3"]]), "PORT")
                 .appendField("Full Screen (%)");
             this.setPreviousStatement(true, null);
             this.setNextStatement(true, null);

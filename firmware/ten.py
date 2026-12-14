@@ -35,7 +35,7 @@ _OUTPUT_PINS = {
 }
 
 _SERVO_PINS  = {1: hardware.S1, 2: hardware.S2}
-_SENSOR_PINS = {1: hardware.SN1, 2: hardware.SN2, 3: hardware.SN3, 4: hardware.SN4}
+_SENSOR_PINS = {1: hardware.SN1, 2: hardware.SN2, 3: hardware.SN3}
 
 # ─────────────────────────────────────────────────────────────────────────────
 # DC Motor Driver (Bidirectional via DRV8833)
@@ -403,10 +403,48 @@ def uptime():
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Ultrasonic Distance Sensor Helper
+# Onboard WS2812B RGB LED Driver (D15 via built-in machine.bitstream)
 # ─────────────────────────────────────────────────────────────────────────────
-def read_ultrasonic(trig_pin, echo_pin):
+_rgb_pin = None
+
+def _get_rgb_pin():
+    global _rgb_pin
+    if _rgb_pin is None:
+        pin_num = getattr(hardware, 'WS2812_PIN', 15)
+        _rgb_pin = machine.Pin(pin_num, machine.Pin.OUT, value=0)
+    return _rgb_pin
+
+def set_rgb(r, g, b):
+    """Sets onboard WS2812B RGB LED color (0-255 per channel, GRB order)."""
     try:
+        pin = _get_rgb_pin()
+        buf = bytes((
+            max(0, min(255, int(g))),
+            max(0, min(255, int(r))),
+            max(0, min(255, int(b))),
+        ))
+        if hasattr(machine, 'bitstream'):
+            machine.bitstream(pin, 0, (400, 850, 800, 450), buf)
+        else:
+            import esp
+            esp.neopixel_write(pin, buf, 1)
+    except Exception as e:
+        print(f"WS2812B write failed: {e}")
+
+def rgb_off():
+    """Turns off onboard WS2812B RGB LED."""
+    set_rgb(0, 0, 0)
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Ultrasonic Distance Sensor Helper (Defaults to UART2 Port: TX2=17, RX2=16)
+# ─────────────────────────────────────────────────────────────────────────────
+def read_ultrasonic(trig_pin=None, echo_pin=None):
+    try:
+        if trig_pin is None:
+            trig_pin = getattr(hardware, 'TRIG_PIN', 17)
+        if echo_pin is None:
+            echo_pin = getattr(hardware, 'ECHO_PIN', 16)
         t = machine.Pin(int(trig_pin), machine.Pin.OUT)
         e = machine.Pin(int(echo_pin), machine.Pin.IN)
         t.value(0)
@@ -422,9 +460,9 @@ def read_ultrasonic(trig_pin, echo_pin):
     return 999.0
 
 
-# Physical Button Pins
-_btn_start = machine.Pin(hardware.BTN1, machine.Pin.IN, machine.Pin.PULL_UP)
-_btn_screen = machine.Pin(hardware.BTN2, machine.Pin.IN, machine.Pin.PULL_UP)
+# Physical Button Pins (VP/GPIO36 & VN/GPIO39 with external 3.3V pull-ups)
+_btn_start = machine.Pin(hardware.BTN1, machine.Pin.IN)
+_btn_screen = machine.Pin(hardware.BTN2, machine.Pin.IN)
 
 # Initialize global references
 if store_manager and store_manager.manager:

@@ -33,6 +33,18 @@ export const useBlockly = (project) => {
                     },
                     {
                         kind: 'category',
+                        name: 'RGB LED',
+                        colour: '#EC4899',
+                        contents: [
+                            { kind: 'block', type: 'esp32_ws2812_preset' },
+                            { kind: 'block', type: 'esp32_ws2812_rgb', inputs: { R: { shadow: { type: 'math_number', fields: { NUM: 255 } } }, G: { shadow: { type: 'math_number', fields: { NUM: 0 } } }, B: { shadow: { type: 'math_number', fields: { NUM: 128 } } } } },
+                            { kind: 'block', type: 'esp32_ws2812_fade' },
+                            { kind: 'block', type: 'esp32_ws2812_blink' },
+                            { kind: 'block', type: 'esp32_ws2812_off' },
+                        ],
+                    },
+                    {
+                        kind: 'category',
                         name: 'ANALOG',
                         colour: '#0D9488',
                         contents: [

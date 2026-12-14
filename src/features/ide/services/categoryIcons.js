@@ -1,6 +1,13 @@
 import * as Blockly from 'blockly';
 
 export const CATEGORY_ICONS = {
+    'RGB LED': `<svg width="28" height="28" viewBox="0 0 28 28" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <circle cx="14" cy="14" r="10" fill="#FCE7F3" stroke="#EC4899" stroke-width="2"/>
+        <circle cx="14" cy="10.5" r="4" fill="#EF4444" fill-opacity="0.85"/>
+        <circle cx="10.8" cy="16" r="4" fill="#22C55E" fill-opacity="0.85"/>
+        <circle cx="17.2" cy="16" r="4" fill="#3B82F6" fill-opacity="0.85"/>
+    </svg>`,
+
     'DIGITAL': `<svg width="28" height="28" viewBox="0 0 28 28" fill="none" xmlns="http://www.w3.org/2000/svg">
         <line x1="1" y1="9" x2="7" y2="9" stroke="#38BDF8" stroke-width="2" stroke-linecap="round"/>
         <line x1="1" y1="19" x2="7" y2="19" stroke="#38BDF8" stroke-width="2" stroke-linecap="round"/>

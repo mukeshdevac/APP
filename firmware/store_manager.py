@@ -49,6 +49,9 @@ class StoreManager:
         self.last_volts           = 0.0
         self.last_pct             = 0
         self.last_ma              = 0.0
+        self._smooth_volts        = None
+        self._smooth_ma           = None
+        self._batt_initialized    = False
         self.dev_name             = "TEN_DEVKIT"
 
         # Active Python File Name
@@ -101,9 +104,9 @@ class StoreManager:
         self.sensor_view_idx        = 0  # 0: ALL (S1..S3), 1: S1, 2: S2, 3: S3
         self.sensor_paused          = False
 
-        # Physical Pushbutton State Machine (Clean non-blocking gesture detection)
-        self.btn_screen = machine.Pin(hardware.BTN2, machine.Pin.IN, machine.Pin.PULL_UP)
-        self.btn_start  = machine.Pin(hardware.BTN1, machine.Pin.IN, machine.Pin.PULL_UP)
+        # Physical Pushbutton State Machine (VP/GPIO36 & VN/GPIO39, external 3.3V pull-ups)
+        self.btn_screen = machine.Pin(hardware.BTN2, machine.Pin.IN)
+        self.btn_start  = machine.Pin(hardware.BTN1, machine.Pin.IN)
         
         self.btn1_down              = False
         self.btn1_press_tick        = 0
@@ -824,7 +827,7 @@ class StoreManager:
                 self.wake_from_screensaver()
                 return
 
-        # BTN2: Page Switch & Scroll Button (Active Low, GPIO 17)
+        # BTN2: Page Switch & Scroll Button (Active Low, VN / GPIO 39)
         btn2_val = self.btn_screen.value()
         if btn2_val == 0:
             self.last_activity_ticks = now
@@ -845,7 +848,7 @@ class StoreManager:
                     if dur > 25:
                         self.handle_btn2_page_cycle()
 
-        # BTN1: Contextual Action Button (Active Low, GPIO 16)
+        # BTN1: Contextual Action Button (Active Low, VP / GPIO 36)
         if not self._in_exec and not self.is_uploading:
             btn1_val = self.btn_start.value()
             if btn1_val == 0:
@@ -1130,8 +1133,35 @@ class StoreManager:
             except Exception:
                 pass
 
+    @staticmethod
+    def _voltage_to_pct(volts):
+        """Piecewise 2S Li-ion (6.0V - 8.4V) state-of-charge curve."""
+        if volts <= 6.00:
+            return 0
+        if volts >= 8.40:
+            return 100
+        curve = (
+            (6.00, 0),
+            (6.40, 5),
+            (6.80, 15),
+            (7.10, 30),
+            (7.30, 45),
+            (7.45, 55),
+            (7.60, 65),
+            (7.80, 78),
+            (8.00, 88),
+            (8.20, 95),
+            (8.40, 100),
+        )
+        for i in range(len(curve) - 1):
+            v0, p0 = curve[i]
+            v1, p1 = curve[i + 1]
+            if v0 <= volts <= v1:
+                return int(round(p0 + (volts - v0) * (p1 - p0) / (v1 - v0)))
+        return 0
+
     def poll_power_telemetry(self, force=False):
-        """Read voltage/current, update live stats, low-battery alert, and broadcast telemetry."""
+        """Read voltage/current with smoothing & hysteresis, update live stats, and broadcast telemetry."""
         if self.is_uploading and not force:
             return
         now = time.ticks_ms()
@@ -1139,18 +1169,48 @@ class StoreManager:
             self.last_power_telemetry = now
             try:
                 if self.ina219:
-                    volts = round(self.ina219.get_bus_voltage_V(), 2)
-                    current_ma = round(self.ina219.get_current_mA(), 1)
-                    power_w = round(volts * (current_ma / 1000.0), 2)
+                    raw_volts = self.ina219.get_bus_voltage_V()
+                    raw_ma = self.ina219.get_current_mA()
                 else:
-                    adc = machine.ADC(machine.Pin(hardware.SN4))
-                    raw = adc.read()
-                    volts = round((raw / 4095.0) * 3.3 * 4.0, 2)
-                    current_ma = 0.0
-                    power_w = 0.0
+                    sn4_pin = getattr(hardware, 'SN4', None)
+                    if sn4_pin is not None:
+                        adc = machine.ADC(machine.Pin(sn4_pin))
+                        raw = adc.read()
+                        raw_volts = (raw / 4095.0) * 3.3 * 4.0
+                    else:
+                        raw_volts = 0.0
+                    raw_ma = 0.0
 
-                # 2S Li-ion Battery Calibration: 6.0V (0%) to 8.4V (100%)
-                pct = max(0, min(100, int((volts - 6.0) / (8.4 - 6.0) * 100)))
+                # Exponential Moving Average (EMA) smoothing to suppress load ripples
+                if not self._batt_initialized or self._smooth_volts is None:
+                    self._smooth_volts = raw_volts
+                    self._smooth_ma = raw_ma
+                else:
+                    # Faster response for large real changes (e.g. charger plugged in)
+                    alpha_v = 0.5 if abs(raw_volts - self._smooth_volts) > 0.5 else 0.15
+                    self._smooth_volts = (1.0 - alpha_v) * self._smooth_volts + alpha_v * raw_volts
+                    self._smooth_ma = 0.7 * self._smooth_ma + 0.3 * raw_ma
+
+                volts = round(self._smooth_volts, 2)
+                current_ma = round(self._smooth_ma, 1)
+                power_w = round(volts * (current_ma / 1000.0), 2)
+
+                target_pct = self._voltage_to_pct(volts)
+
+                # Hysteresis (2% deadband) & +/-1% slew-rate limit to eliminate flickering
+                if not self._batt_initialized:
+                    pct = target_pct
+                    self._batt_initialized = True
+                else:
+                    diff = target_pct - self.last_pct
+                    if abs(diff) >= 2:
+                        step = 1 if diff > 0 else -1
+                        if abs(diff) > 15:
+                            pct = target_pct
+                        else:
+                            pct = self.last_pct + step
+                    else:
+                        pct = self.last_pct
 
                 self.last_volts = volts
                 self.last_pct   = pct

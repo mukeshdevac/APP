@@ -53,11 +53,11 @@ if __name__ == "__main__":
 
 ---
 
-## 🔌 3. Official Hardware API (v9.0 Mapping)
+## 🔌 3. Official Hardware API (v9.1 / PCB V2 Mapping)
 
 ### Motors — Bidirectional (DRV8833 #1)
 - \`ten.Motor(id)\`: IDs **1 & 2** only.
-  - M1 = GP14/GP15  |  M2 = GP26/GP27
+  - M1 = GP13/GP14  |  M2 = GP27/GP26
   - \`.drive(speed)\`: speed **-100 to 100**  |  \`.stop()\`  |  \`.brake()\`
 
 ### Motor 3 — Bidirectional (DRV8833 #2 A-channel)
@@ -73,12 +73,23 @@ if __name__ == "__main__":
 - **⚠️ Cannot use Motor(3) or Output(1/2) at the same time as Stepper.**
 - \`.step(steps, delay_ms=10)\`: steps > 0 = CW, steps < 0 = CCW
 
-### Servos — 3x RC Servos
-- \`ten.Servo(id)\`: IDs **1–3**.  S1=GP18  |  S2=GP19  |  S3=GP33
+### Servos & Buzzer
+- \`ten.Servo(id)\`: IDs **1–2**.  S1=GP18  |  S2=GP19
 - \`.angle(deg)\`: 0–180 degrees
+- Buzzer = GP33
+
+### Onboard WS2812B RGB LED (GP15)
+- \`ten.set_rgb(r, g, b)\`: Set RGB color (0–255 per channel) on GPIO15
+- \`ten.rgb_off()\`: Turn off WS2812B RGB LED
+
+### Physical Buttons (Active-Low with External 3.3V Pull-Ups)
+- BTN1 (Start/Stop) = GP36 (VP, input-only)  |  BTN2 (Screen) = GP39 (VN, input-only)
 
 ### Analog Sensors
-- \`ten.Sensor(id)\`: IDs 1–4. SN1=GP34, SN2=GP35, SN3=GP32, SN4=GP36
+- \`ten.Sensor(id)\`: IDs 1–3. SN1=GP34, SN2=GP35, SN3=GP32
+
+### UART2 / Ultrasonic Port (J17: TX2=GP17, RX2=GP16)
+- \`ten.read_ultrasonic(trig_pin=17, echo_pin=16)\`: Returns distance in cm (999.0 on timeout). Default TRIG=GP17, ECHO=GP16.
 
 ### I2C Sensors (both physical I2C Port 1 & Port 2 share GP21/GP22)
 - \`ten.i2c_read(addr, reg, nbytes=1)\`: Read register, returns int. addr is decimal (e.g. 104 = 0x68 MPU-6050)

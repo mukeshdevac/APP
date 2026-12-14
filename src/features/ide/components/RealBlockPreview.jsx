@@ -88,14 +88,17 @@ export function getBlockXml(level, blockText) {
         return '<xml><block type="esp32_digital_write"><field name="PIN">4</field><field name="STATE">1</field></block></xml>';
     }
 
-    // 7. Built-in LED
+    // 7. RGB / Built-in LED
+    if (text.includes('rgb') || text.includes('ws2812') || text.includes('neopixel')) {
+        return '<xml><block type="esp32_ws2812_preset"><field name="COLOR">255,0,0</field></block></xml>';
+    }
     if (text.includes('builtin') || text.includes('built-in') || text.includes('system led') || text.includes('led')) {
         return '<xml><block type="esp32_led_builtin"><field name="STATE">1</field></block></xml>';
     }
 
     // 8. Digital Read / Button
     if (text.includes('digital read') || text.includes('button')) {
-        return '<xml><block type="esp32_digital_read"><field name="PIN">14</field></block></xml>';
+        return '<xml><block type="esp32_digital_read"><field name="PIN">36</field></block></xml>';
     }
 
     // 9. PWM Dimmer
@@ -140,7 +143,7 @@ export function getBlockXml(level, blockText) {
 
     // 17. Ultrasonic
     if (text.includes('ultrasonic')) {
-        return '<xml><block type="esp32_ultrasonic_read"><field name="TRIG">5</field><field name="ECHO">18</field></block></xml>';
+        return '<xml><block type="esp32_ultrasonic_read"><field name="TRIG">17</field><field name="ECHO">16</field></block></xml>';
     }
 
     // 18. Battery

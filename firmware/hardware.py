@@ -1,4 +1,4 @@
-# Ten Robotics - Hardware Pin Mappings (v9.0 / PCB V2)
+# Ten Robotics - Hardware Pin Mappings (v9.1 / PCB V2)
 # =============================================================================
 # DRV8833 #1  →  M1 (bidirectional)  +  M2 (bidirectional)
 # DRV8833 #2  →  M3 (bidirectional)  +  OUT1 & OUT2 (single direction)
@@ -34,21 +34,28 @@ STEP_IN3 = M4_IN1   # GP4  — Coil B+
 STEP_IN4 = M4_IN2   # GP5  — Coil B−
 STEPPER_STEPS_PER_REV = 200
 
-# --- ANALOG SENSORS ---
+# --- ANALOG SENSORS (J3, J2, J1) ---
 SN1 = 34
 SN2 = 35
 SN3 = 32
-SN4 = 36
+# Note: GPIO36 (VP) & GPIO39 (VN) are reassigned to BTN1 & BTN2 on PCB V2
+
+# --- UART2 / ULTRASONIC PORT (J17) ---
+UART2_RX = 16   # RX2 (D16) — Ultrasonic ECHO
+UART2_TX = 17   # TX2 (D17) — Ultrasonic TRIG
+TRIG_PIN = UART2_TX
+ECHO_PIN = UART2_RX
 
 # --- I2C BUS ---
 I2C_SDA  = 21   # SDA
 I2C_SCL  = 22   # SCL
 I2C_FREQ = 400_000
 
-# --- BUILT-IN ---
-SYS_LED = Pin(2, Pin.OUT)
-BTN1    = 16
-BTN2    = 17
+# --- BUILT-IN & USER IO ---
+SYS_LED    = Pin(2, Pin.OUT)
+WS2812_PIN = 15   # Onboard WS2812B RGB LED (D15)
+BTN1       = 36   # START/STOP button (VP / GPIO36, external 3.3V pull-up, active-low)
+BTN2       = 39   # SCREEN button (VN / GPIO39, external 3.3V pull-up, active-low)
 
 def init_pins_safe():
     """
@@ -57,7 +64,7 @@ def init_pins_safe():
     push-pull output stages upon startup. This eliminates floating gate voltages
     and prevents unintended motor movements/jerks during power-up.
     """
-    driver_pins = [M1_IN1, M1_IN2, M2_IN1, M2_IN2, M3_IN1, M3_IN2, M4_IN1, M4_IN2, S1, S2]
+    driver_pins = [M1_IN1, M1_IN2, M2_IN1, M2_IN2, M3_IN1, M3_IN2, M4_IN1, M4_IN2, S1, S2, WS2812_PIN]
     for p in driver_pins:
         try:
             Pin(p, Pin.OUT, value=0)
