@@ -8,6 +8,10 @@ import AIAgent from '../../ai-agent/components/AIAgent';
 import SerialTerminal from '../../../components/common/SerialTerminal';
 import useAppStore from '../../../store/appStore';
 import InteractiveCurriculumGuide from './InteractiveCurriculumGuide';
+import { aiVisionEngine } from '../../aiml/services/aiVisionEngine';
+import { aiRobotBridge } from '../../aiml/services/aiRobotBridge';
+
+const AIMLStudioPanel = React.lazy(() => import('../../aiml/components/AIMLStudioPanel'));
 
 // Example projects with 1-click workspace loading & interactive curriculum pairing
 const EXAMPLE_PROGRAMS = [
@@ -702,6 +706,9 @@ const IDE = ({ project, onBack, isConnected, uploadProgress = 0, onUpload, logs,
     const [copiedLogs, setCopiedLogs] = useState(false);
     const [isPythonEditing, setIsPythonEditing] = useState(false);
     const [isCustomPython, setIsCustomPython] = useState(false);
+    const [isAiMode, setIsAiMode] = useState(false);
+    const [isAiRunning, setIsAiRunning] = useState(false);
+    const [usedAiTasks, setUsedAiTasks] = useState([]);
     const editorRef = React.useRef(null);
     const lastSensorUpdate = React.useRef(0);
     const blocksFileInputRef = useRef(null);
@@ -934,7 +941,64 @@ const IDE = ({ project, onBack, isConnected, uploadProgress = 0, onUpload, logs,
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
+    const handleRunAI = React.useCallback(async () => {
+        if (!editorRef.current) return;
+        const jsCode = editorRef.current.getJsCode();
+        if (!jsCode || !jsCode.trim()) {
+            toast.error('Add AI/Robot blocks to run!');
+            return;
+        }
+        const tasks = editorRef.current.getUsedAiTasks();
+        setUsedAiTasks(tasks);
+        aiVisionEngine.setActiveTasks(tasks);
+        setSidebarTab('aiml');
+        setIsSidebarOpen(true);
+
+        try {
+            setIsAiRunning(true);
+            await aiVisionEngine.preloadActiveModels();
+            if (tasks.includes('voice')) aiVisionEngine.startVoice();
+            await aiRobotBridge.startSession();
+            toast.success(isConnected ? 'AI Mode running on robot!' : 'AI Mode running in browser!');
+
+            const AsyncFn = Object.getPrototypeOf(async function () {}).constructor;
+            const _aiDelay = (ms) => new Promise((r) => setTimeout(r, Math.max(1, Number(ms) || 1)));
+            const runner = new AsyncFn('ai', 'robot', '_aiDelay', 'speak', jsCode);
+            await runner(aiVisionEngine.state, aiRobotBridge, _aiDelay, (t) => aiVisionEngine.speak(t));
+        } catch (err) {
+            toast.error('AI Run error: ' + err.message);
+        } finally {
+            setIsAiRunning(false);
+            aiVisionEngine.stopVoice();
+            await aiRobotBridge.stopSession();
+        }
+    }, [isConnected]);
+
+    const handleStopAI = React.useCallback(async () => {
+        setIsAiRunning(false);
+        aiVisionEngine.stopVoice();
+        await aiRobotBridge.stopSession();
+        toast.info('AI Mode stopped');
+    }, []);
+
+    const handleToggleAiMode = React.useCallback(async () => {
+        if (isAiMode) {
+            await handleStopAI();
+            setIsAiMode(false);
+            if (sidebarTab === 'aiml') {
+                setSidebarTab('preview');
+            }
+        } else {
+            setIsAiMode(true);
+            toast.info('AI/ML blocks enabled. Click RUN to open AI Studio.');
+        }
+    }, [isAiMode, sidebarTab, handleStopAI]);
+
     const handleRun = async () => {
+        if (isAiMode) {
+            await handleRunAI();
+            return;
+        }
         if (!isConnected) { 
             toast.error('Connect your ESP32 first!'); 
             return; 
@@ -950,6 +1014,10 @@ const IDE = ({ project, onBack, isConnected, uploadProgress = 0, onUpload, logs,
     };
 
     const handleStop = async () => {
+        if (isAiMode) {
+            await handleStopAI();
+            return;
+        }
         if (!isConnected) { 
             toast.error('Connect your ESP32 first!'); 
             return; 
@@ -1041,6 +1109,30 @@ const IDE = ({ project, onBack, isConnected, uploadProgress = 0, onUpload, logs,
                             }
                         }}
                     />
+
+                    {/* AI & ML Live Mode Toggle */}
+                    <button
+                        onClick={handleToggleAiMode}
+                        title={isAiMode ? "Switch back to Normal MicroPython Mode" : "Switch to Browser AI & ML Mode"}
+                        style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '6px',
+                            background: isAiMode ? 'linear-gradient(135deg, #EC4899, #7C3AED)' : '#FFFFFF',
+                            color: isAiMode ? '#FFFFFF' : '#1E293B',
+                            border: isAiMode ? '1px solid #7C3AED' : '1px solid #CBD5E1',
+                            borderRadius: '8px',
+                            padding: '6px 12px',
+                            cursor: 'pointer',
+                            fontWeight: '700',
+                            fontSize: '0.82rem',
+                            boxShadow: isAiMode ? '0 2px 10px rgba(124, 58, 237, 0.25)' : '0 1px 2px rgba(0,0,0,0.03)',
+                            transition: 'all 0.15s ease'
+                        }}
+                    >
+                        <Sparkles size={14} color={isAiMode ? '#FFFFFF' : '#7C3AED'} />
+                        <span>AI / ML</span>
+                    </button>
 
                     {/* Dedicated TEN Robo-Academy LMS Button (Exclusive Guided Track) */}
                     <button
@@ -1223,8 +1315,8 @@ const IDE = ({ project, onBack, isConnected, uploadProgress = 0, onUpload, logs,
                         </button>
                         <button 
                             onClick={() => handleUpload()} 
-                            disabled={isUploading || uploadProgress > 0 || !isConnected}
-                            title="Upload code to robot flash memory"
+                            disabled={isAiMode || isUploading || uploadProgress > 0 || !isConnected}
+                            title={isAiMode ? "Upload disabled in AI/ML Mode (use RUN / STOP)" : "Upload code to robot flash memory"}
                             style={{ 
                                 background: 'linear-gradient(135deg, #0284C7, #0369A1)', 
                                 color: '#FFFFFF',
@@ -1233,9 +1325,9 @@ const IDE = ({ project, onBack, isConnected, uploadProgress = 0, onUpload, logs,
                                 padding: '6px 16px', 
                                 fontWeight: '700',
                                 fontSize: '0.82rem',
-                                cursor: (!isConnected || isUploading || uploadProgress > 0) ? 'not-allowed' : 'pointer',
-                                opacity: (!isConnected || isUploading || uploadProgress > 0) ? 0.6 : 1,
-                                boxShadow: (!isConnected || isUploading || uploadProgress > 0) ? 'none' : '0 2px 6px rgba(2, 132, 199, 0.25)',
+                                cursor: (isAiMode || !isConnected || isUploading || uploadProgress > 0) ? 'not-allowed' : 'pointer',
+                                opacity: (isAiMode || !isConnected || isUploading || uploadProgress > 0) ? 0.45 : 1,
+                                boxShadow: (isAiMode || !isConnected || isUploading || uploadProgress > 0) ? 'none' : '0 2px 6px rgba(2, 132, 199, 0.25)',
                                 display: 'flex',
                                 alignItems: 'center',
                                 gap: '6px',
@@ -1263,7 +1355,7 @@ const IDE = ({ project, onBack, isConnected, uploadProgress = 0, onUpload, logs,
                     height: '100%', 
                     minHeight: 0
                 }}>
-                    <BlocklyEditor ref={editorRef} project={project} onCodeChange={handleCodeChange} />
+                    <BlocklyEditor ref={editorRef} project={project} onCodeChange={handleCodeChange} isAiMode={isAiMode} />
                 </div>
 
                 {/* Draggable Split-Screen Slider / Resizer Divider */}
@@ -1514,6 +1606,29 @@ const IDE = ({ project, onBack, isConnected, uploadProgress = 0, onUpload, logs,
                                             <Terminal size={14} color={sidebarTab === 'monitor' ? '#0284C7' : '#64748B'} />
                                             <span>Serial Monitor</span>
                                         </button>
+                                        {isAiMode && (
+                                            <button
+                                                onClick={() => setSidebarTab('aiml')}
+                                                style={{
+                                                    display: 'flex',
+                                                    alignItems: 'center',
+                                                    gap: '6px',
+                                                    padding: '5px 14px',
+                                                    borderRadius: '999px',
+                                                    border: 'none',
+                                                    background: sidebarTab === 'aiml' ? '#FFFFFF' : 'transparent',
+                                                    color: sidebarTab === 'aiml' ? '#7C3AED' : '#64748B',
+                                                    boxShadow: sidebarTab === 'aiml' ? '0 1px 3px rgba(0,0,0,0.1)' : 'none',
+                                                    fontSize: '0.78rem',
+                                                    fontWeight: '700',
+                                                    cursor: 'pointer',
+                                                    transition: 'all 0.15s ease'
+                                                }}
+                                            >
+                                                <Sparkles size={13} color={sidebarTab === 'aiml' ? '#7C3AED' : '#64748B'} />
+                                                <span>AI Studio</span>
+                                            </button>
+                                        )}
                                     </div>
 
                                     {/* Right Actions */}
@@ -1866,6 +1981,20 @@ const IDE = ({ project, onBack, isConnected, uploadProgress = 0, onUpload, logs,
                                             <SerialTerminal logs={logs} onClear={onClearLogs} isEmbedded={true} isVisible={sidebarTab === 'monitor'} />
                                         </div>
                                     </div>
+
+                                    {/* AI & ML Studio Pane */}
+                                    {isAiMode && sidebarTab === 'aiml' && (
+                                        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden', minHeight: 0 }}>
+                                            <React.Suspense fallback={<div style={{ padding: '24px', color: '#94A3B8' }}>Loading AI Studio...</div>}>
+                                                <AIMLStudioPanel
+                                                    isRunning={isAiRunning}
+                                                    activeTasks={usedAiTasks}
+                                                    onRunAI={handleRunAI}
+                                                    onStopAI={handleStopAI}
+                                                />
+                                            </React.Suspense>
+                                        </div>
+                                    )}
                                 </div>
                             </Motion.div>
                         </Motion.div>

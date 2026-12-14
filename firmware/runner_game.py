@@ -357,7 +357,7 @@ class CyberRunnerGame:
         d = self.display
         d.fill(0)
         d.fill_rect(0, 0, 128, 11, 1)
-        d.text("7/8: CYBER RUN", 10, 2, 0)
+        d.text("7/9: CYBER RUN", 10, 2, 0)
 
         d.text("TEN DINO RUNNER", 4, 16, 1)
 

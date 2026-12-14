@@ -89,6 +89,7 @@ class WiFiManager:
                     self._poller.register(client_sock, select.POLLIN | select.POLLHUP | select.POLLERR)
                     print(f"[WiFi] Client connected from {addr}")
                     if self.mgr:
+                        self.mgr._pending_notify = "CONN"
                         self.mgr.record_activity()
                 except Exception:
                     pass
@@ -113,6 +114,8 @@ class WiFiManager:
         self.ws_clients.pop(sock, None)
         self.client_buffers.pop(sock, None)
         print("[WiFi] Client disconnected.")
+        if self.mgr:
+            self.mgr._pending_notify = "DISC"
 
     def _handle_client_read(self, sock):
         try:

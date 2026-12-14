@@ -413,6 +413,11 @@ export class ConnectionManager {
                 return; // Consumed internally
             }
 
+            if (cleanLine.startsWith('AI_RES:') || cleanLine.startsWith('AI_MODE:')) {
+                if (this.onAiResponse) this.onAiResponse(cleanLine);
+                if (cleanLine.startsWith('AI_RES:')) return;
+            }
+
             // 4. Closed-loop Handshake Resolver
             if (this.pendingResponse && cleanLine.includes(this.pendingResponse.pattern)) {
                 const resolver = this.pendingResponse.resolve;
@@ -465,6 +470,9 @@ export class ConnectionManager {
 
     async disconnect() {
         if (this._pingInterval) clearInterval(this._pingInterval);
+        if (this.isConnected) {
+            try { await this.write('DISCONNECT\n'); } catch { /* ignore */ }
+        }
         if (this.type === 'serial' && this.port) {
             try { await this.port.close(); } catch (e) { console.warn('[Serial] Close error:', e); }
         }

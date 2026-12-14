@@ -118,6 +118,7 @@ class Output:
 class Servo:
     def __init__(self, index):
         pin_num = _SERVO_PINS.get(index, hardware.S1)
+        self._pin_num = pin_num
         self.curr_angle = 90
         try:
             self._pwm = machine.PWM(machine.Pin(pin_num), freq=50)
@@ -170,8 +171,10 @@ class Servo:
             try:
                 self._pwm.duty(0)
                 self._pwm.deinit()
+                machine.Pin(self._pin_num, machine.Pin.OUT, value=0)
             except Exception:
                 pass
+            self._pwm = None
 
 
 # ─────────────────────────────────────────────────────────────────────────────

@@ -1,6 +1,8 @@
 import React, { memo, forwardRef, useImperativeHandle } from 'react';
 import * as Blockly from 'blockly';
+import { javascriptGenerator } from 'blockly/javascript';
 import { useBlockly } from '../hooks/useBlockly';
+import { detectUsedAiTasks } from '../../aiml/services/aiBlocklyBlocks';
 import '../styles/BlocklyTheme.css';
 
 /**
@@ -9,8 +11,8 @@ import '../styles/BlocklyTheme.css';
  * do not cause React to Reconciliation the Blockly container, which can break 
  * Blockly's internal event listeners and DOM state.
  */
-const BlocklyEditor = memo(forwardRef(({ project, onCodeChange }, ref) => {
-    const { blocklyDiv, pythonCode, workspace } = useBlockly(project);
+const BlocklyEditor = memo(forwardRef(({ project, onCodeChange, isAiMode = false }, ref) => {
+    const { blocklyDiv, pythonCode, workspace } = useBlockly(project, isAiMode);
 
     useImperativeHandle(ref, () => ({
         loadXml: (xmlString) => {
@@ -36,7 +38,27 @@ const BlocklyEditor = memo(forwardRef(({ project, onCodeChange }, ref) => {
                 }
             }
             return '';
-        }
+        },
+        getJsCode: () => {
+            if (!workspace?.current) return '';
+            const allTop = workspace.current.getTopBlocks(true);
+            const sketch = allTop.find(b => b.type === 'robot_sketch');
+            let body = '';
+            if (sketch) {
+                const next = sketch.getNextBlock();
+                if (next) body = javascriptGenerator.blockToCode(next) || '';
+            } else {
+                body = javascriptGenerator.workspaceToCode(workspace.current) || '';
+            }
+            const hasLoop = workspace.current.getAllBlocks(false).some(b =>
+                ['controls_repeat_ext', 'controls_whileUntil', 'controls_for', 'controls_forEach'].includes(b.type)
+            );
+            if (!hasLoop) {
+                return `while (robot.isRunning()) {\n${body}\n  await _aiDelay(60);\n}\n`;
+            }
+            return body;
+        },
+        getUsedAiTasks: () => Array.from(detectUsedAiTasks(workspace?.current))
     }));
 
     // Sync code back to parent if needed, but cautiously to avoid loop
@@ -73,7 +95,8 @@ const BlocklyEditor = memo(forwardRef(({ project, onCodeChange }, ref) => {
     // This prevents re-renders when parent state (like sensorValue) changes.
     return (
         prevProps.project?.id === nextProps.project?.id &&
-        prevProps.project?.blocks === nextProps.project?.blocks
+        prevProps.project?.blocks === nextProps.project?.blocks &&
+        prevProps.isAiMode === nextProps.isAiMode
     );
 }));
 

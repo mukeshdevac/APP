@@ -218,6 +218,7 @@ class BLEManager:
             print(f"[BLE] Connected! Handle: {conn_handle}")
             if self.mgr:
                 self.mgr.bt_status = "CONN"
+                self.mgr._pending_notify = "CONN"
                 self.mgr.record_activity()
                 self.mgr.render_active_page()
                 self.mgr.write_out("STATUS:READY\n")
@@ -244,6 +245,7 @@ class BLEManager:
                 self.upload_file = None
             if self.mgr:
                 self.mgr.bt_status = "ADV"
+                self.mgr._pending_notify = "DISC"
                 self.mgr.is_uploading = False
                 self.mgr.render_active_page()
             import micropython

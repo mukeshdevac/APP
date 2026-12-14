@@ -89,6 +89,18 @@ class Buzzer:
         time.sleep_ms(30)
         self.tone(220, 80, duty=512)
 
+    def play_connect(self):
+        """Crisp ascending double-chime when App connects."""
+        self.tone(1046, 55, duty=512)
+        time.sleep_ms(25)
+        self.tone(1568, 90, duty=512)
+
+    def play_disconnect(self):
+        """Crisp descending double-chime when App disconnects."""
+        self.tone(1568, 55, duty=512)
+        time.sleep_ms(25)
+        self.tone(784, 100, duty=512)
+
 # Global Buzzer singleton instance
 buzzer = Buzzer()
 
@@ -102,4 +114,6 @@ play_nav = buzzer.play_nav
 play_jump = buzzer.play_jump
 play_crash = buzzer.play_crash
 play_error = buzzer.play_error
+play_connect = buzzer.play_connect
+play_disconnect = buzzer.play_disconnect
 

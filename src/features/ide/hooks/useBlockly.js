@@ -3,11 +3,45 @@ import * as Blockly from 'blockly';
 import { pythonGenerator } from 'blockly/python';
 import { defineCustomBlocks } from '../services/customBlocks';
 import { registerCustomCategory } from '../services/categoryIcons';
+import { defineAiBlocksAndJsGenerators } from '../../aiml/services/aiBlocklyBlocks';
 import '../styles/BlocklyTheme.css';
 
-export const useBlockly = (project) => {
+const AI_TOOLBOX_CATEGORIES = [
+    {
+        kind: 'category',
+        name: 'AI VISION',
+        colour: '#7C3AED',
+        contents: [
+            { kind: 'block', type: 'ai_face_count' },
+            { kind: 'block', type: 'ai_face_emotion' },
+            { kind: 'block', type: 'ai_eye_state' },
+            { kind: 'block', type: 'ai_finger_count' },
+            { kind: 'block', type: 'ai_hand_gesture' },
+            { kind: 'block', type: 'ai_color_detect' },
+            { kind: 'block', type: 'ai_object_label' },
+            { kind: 'block', type: 'ai_qr_text' },
+            { kind: 'block', type: 'ai_ocr_text' },
+        ],
+    },
+    {
+        kind: 'category',
+        name: 'AI VOICE',
+        colour: '#A855F7',
+        contents: [
+            { kind: 'block', type: 'ai_voice_heard' },
+            { kind: 'block', type: 'ai_voice_command' },
+            { kind: 'block', type: 'ai_speak', inputs: { TEXT: { shadow: { type: 'text', fields: { TEXT: 'Hello!' } } } } },
+        ],
+    },
+];
+
+export const useBlockly = (project, isAiMode = false) => {
     const blocklyDiv = useRef(null);
     const workspace = useRef(null);
+    const baseToolboxRef = useRef([]);
+    const prevAiModeRef = useRef(isAiMode);
+    const isAiModeRef = useRef(isAiMode);
+    isAiModeRef.current = isAiMode;
     const [pythonCode, setPythonCode] = useState('');
 
     useEffect(() => {
@@ -15,11 +49,9 @@ export const useBlockly = (project) => {
 
         registerCustomCategory();
         defineCustomBlocks();
+        defineAiBlocksAndJsGenerators();
 
-        workspace.current = Blockly.inject(blocklyDiv.current, {
-            toolbox: {
-                kind: 'categoryToolbox',
-                contents: [
+        const baseContents = [
                     {
                         kind: 'category',
                         name: 'DIGITAL',
@@ -403,7 +435,14 @@ export const useBlockly = (project) => {
                         colour: '#A855F7',
                         custom: 'PROCEDURE'
                     },
-                ],
+                ];
+
+        baseToolboxRef.current = baseContents;
+
+        workspace.current = Blockly.inject(blocklyDiv.current, {
+            toolbox: {
+                kind: 'categoryToolbox',
+                contents: isAiMode ? [...AI_TOOLBOX_CATEGORIES, ...baseContents] : baseContents
             },
             theme: Blockly.Theme.defineTheme('ten_blocks', {
                 'base': Blockly.Themes.Classic,
@@ -497,16 +536,34 @@ export const useBlockly = (project) => {
             }
         }, 300);
 
-        if (project?.blocks) {
-            try {
-                Blockly.Xml.domToWorkspace(Blockly.utils.xml.textToDom(project.blocks), workspace.current);
-            } catch (e) {
-                console.error('Error loading blocks', e);
+        const getStorageKey = (aiFlag) => {
+            const prefix = aiFlag ? 'ten_blocks_ws_ai' : 'ten_blocks_ws';
+            return project?.id ? `${prefix}_${project.id}` : `${prefix}_default`;
+        };
+        const storageKey = getStorageKey(isAiModeRef.current);
+        let restored = false;
+        try {
+            const savedXml = localStorage.getItem(storageKey);
+            if (savedXml && savedXml.includes('<block')) {
+                Blockly.Xml.domToWorkspace(Blockly.utils.xml.textToDom(savedXml), workspace.current);
+                restored = true;
             }
-        } else {
-            // Default workspace: a single Sketch block
-            const defaultXml = '<xml><block type="robot_sketch" x="50" y="50"></block></xml>';
-            Blockly.Xml.domToWorkspace(Blockly.utils.xml.textToDom(defaultXml), workspace.current);
+        } catch (e) {
+            console.warn('Could not restore saved blocks:', e);
+        }
+
+        if (!restored) {
+            if (project?.blocks && !isAiModeRef.current) {
+                try {
+                    Blockly.Xml.domToWorkspace(Blockly.utils.xml.textToDom(project.blocks), workspace.current);
+                } catch (e) {
+                    console.error('Error loading blocks', e);
+                }
+            } else {
+                // Default workspace: a single Sketch block
+                const defaultXml = '<xml><block type="robot_sketch" x="50" y="50"></block></xml>';
+                Blockly.Xml.domToWorkspace(Blockly.utils.xml.textToDom(defaultXml), workspace.current);
+            }
         }
 
         const generateCode = () => {
@@ -587,10 +644,24 @@ export const useBlockly = (project) => {
             setPythonCode(code);
         };
 
+        const handleWorkspaceChange = (event) => {
+            if (event && event.isUiEvent) return;
+            generateCode();
+            if (workspace.current) {
+                try {
+                    const activeKey = getStorageKey(isAiModeRef.current);
+                    const xml = Blockly.Xml.domToText(Blockly.Xml.workspaceToDom(workspace.current));
+                    localStorage.setItem(activeKey, xml);
+                } catch {
+                    // Ignore storage quota errors
+                }
+            }
+        };
+
         // Initial generation
         generateCode();
 
-        workspace.current.addChangeListener(generateCode);
+        workspace.current.addChangeListener(handleWorkspaceChange);
 
         return () => {
             window.removeEventListener('resize', handleResize);
@@ -600,6 +671,48 @@ export const useBlockly = (project) => {
             }
         };
     }, [project]);
+
+    useEffect(() => {
+        if (workspace.current && baseToolboxRef.current.length > 0) {
+            const prevAi = prevAiModeRef.current;
+            prevAiModeRef.current = isAiMode;
+
+            // Swap isolated workspace XML when switching between Normal and AI/ML modes
+            if (prevAi !== isAiMode) {
+                const oldPrefix = prevAi ? 'ten_blocks_ws_ai' : 'ten_blocks_ws';
+                const newPrefix = isAiMode ? 'ten_blocks_ws_ai' : 'ten_blocks_ws';
+                const oldKey = project?.id ? `${oldPrefix}_${project.id}` : `${oldPrefix}_default`;
+                const newKey = project?.id ? `${newPrefix}_${project.id}` : `${newPrefix}_default`;
+                try {
+                    const currentXml = Blockly.Xml.domToText(Blockly.Xml.workspaceToDom(workspace.current));
+                    localStorage.setItem(oldKey, currentXml);
+                } catch { /* ignore */ }
+
+                Blockly.Events.disable();
+                try {
+                    workspace.current.clear();
+                    const nextXml = localStorage.getItem(newKey);
+                    if (nextXml && nextXml.includes('<block')) {
+                        Blockly.Xml.domToWorkspace(Blockly.utils.xml.textToDom(nextXml), workspace.current);
+                    } else if (project?.blocks && !isAiMode) {
+                        Blockly.Xml.domToWorkspace(Blockly.utils.xml.textToDom(project.blocks), workspace.current);
+                    } else {
+                        const defaultXml = '<xml><block type="robot_sketch" x="50" y="50"></block></xml>';
+                        Blockly.Xml.domToWorkspace(Blockly.utils.xml.textToDom(defaultXml), workspace.current);
+                    }
+                } catch (e) {
+                    console.warn('Workspace mode swap error:', e);
+                } finally {
+                    Blockly.Events.enable();
+                }
+            }
+
+            const contents = isAiMode
+                ? [...AI_TOOLBOX_CATEGORIES, ...baseToolboxRef.current]
+                : baseToolboxRef.current;
+            workspace.current.updateToolbox({ kind: 'categoryToolbox', contents });
+        }
+    }, [isAiMode, project]);
 
     return { blocklyDiv, pythonCode, workspace };
 };

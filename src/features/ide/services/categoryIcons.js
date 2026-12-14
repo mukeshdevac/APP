@@ -1,6 +1,18 @@
 import * as Blockly from 'blockly';
 
 export const CATEGORY_ICONS = {
+    'AI VISION': `<svg width="28" height="28" viewBox="0 0 28 28" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <path d="M3 14C5.5 8.5 9.5 6 14 6C18.5 6 22.5 8.5 25 14C22.5 19.5 18.5 22 14 22C9.5 22 5.5 19.5 3 14Z" fill="#EDE9FE" stroke="#7C3AED" stroke-width="2"/>
+        <circle cx="14" cy="14" r="4" fill="#7C3AED"/>
+        <circle cx="15.2" cy="12.8" r="1.2" fill="#FFFFFF"/>
+    </svg>`,
+
+    'AI VOICE': `<svg width="28" height="28" viewBox="0 0 28 28" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <rect x="10.5" y="4" width="7" height="12" rx="3.5" fill="#F3E8FF" stroke="#9333EA" stroke-width="2"/>
+        <path d="M6.5 13.5C6.5 17.6 9.8 20.5 14 20.5C18.2 20.5 21.5 17.6 21.5 13.5" stroke="#9333EA" stroke-width="2" stroke-linecap="round"/>
+        <line x1="14" y1="20.5" x2="14" y2="25" stroke="#9333EA" stroke-width="2" stroke-linecap="round"/>
+    </svg>`,
+
     'RGB LED': `<svg width="28" height="28" viewBox="0 0 28 28" fill="none" xmlns="http://www.w3.org/2000/svg">
         <circle cx="14" cy="14" r="10" fill="#FCE7F3" stroke="#EC4899" stroke-width="2"/>
         <circle cx="14" cy="10.5" r="4" fill="#EF4444" fill-opacity="0.85"/>

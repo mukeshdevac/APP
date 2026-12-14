@@ -42,8 +42,8 @@ class StoreManager:
         self.last_power_telemetry = 0
         self.serial_active        = True
 
-        # Multi-Page Display State (8 Pages Total)
-        self.total_pages          = 8
+        # Multi-Page Display State (9 Pages Total: 0..8)
+        self.total_pages          = 9
         self.current_page         = 0
         self.last_ui_refresh      = 0
         self.last_volts           = 0.0
@@ -80,10 +80,12 @@ class StoreManager:
         self.last_low_batt_beep     = 0
 
         # Feature 2: Interactive Motor Test
-        self.motor_cursor           = 0  # 0: Motor Select (MTR), 1: Speed Select (SPD)
+        self.motor_cursor           = 0  # 0: Motor Select (MTR), 1: Speed Select (SPD), 2: PWM Freq (FRQ)
         self.motor_test_idx         = 0  # 0: M1, 1: M2, 2: M3, 3: OUT
         self.motor_test_speeds      = [10, 20, 30, 40, 50, 60, 70, 80, 90, 100, -10, -20, -30, -40, -50, -60, -70, -80, -90, -100]
         self.motor_test_spd_idx     = 5  # Default +60%
+        self.motor_test_freqs       = [500, 1000, 2000, 5000, 10000, 15000, 20000, 25000, 30000]
+        self.motor_test_freq_idx    = 6  # Default 20000 Hz (20kHz)
         self.motor_test_running     = False
         self.motor_test_start_ticks = 0
         self._active_motor_pwms     = []
@@ -99,6 +101,17 @@ class StoreManager:
         self.servo_sweep_start_ticks = 0
         self._active_servo_pwm       = None
         self._active_servo_pin       = None
+
+        # Feature 5: AI & ML Slave Listener Mode (Page 8 -> 9/9: AI MODE)
+        self.ai_mode                 = False
+        self.ai_last_cmd             = "STANDBY"
+        self.ai_last_cmd_ticks       = 0
+        self.ai_wd_tripped           = False
+        self._ai_motor_pwms          = {}
+        self._ai_servo_pwms          = {}
+        self._ai_oled_override       = False
+        self._pending_notify         = None
+        self._serial_connected       = False
 
         # Feature 4: Live Sensor Test / HUD
         self.sensor_view_idx        = 0  # 0: ALL (S1..S3), 1: S1, 2: S2, 3: S3
@@ -281,23 +294,49 @@ class StoreManager:
     # ─────────────────────────────────────────────────────────────────────────────
 
     def render_page_connection(self):
-        """Page 0 (1/8: SYSTEM): Bluetooth, WiFi & Communication Status."""
+        """Page 0 (1/8: HOME): Friendly Bluetooth Icon with Animation & Device Name."""
         d = self.display
         if not d: return
         d.fill(0)
         d.fill_rect(0, 0, 128, 11, 1)
-        d.text("1/8: SYSTEM", 20, 2, 0)
+        d.text("1/9: BLUETOOTH", 8, 2, 0)
 
-        d.text(f"BLE:{self.bt_status[:4]} {self.dev_name[11:15]}", 4, 16, 1)
-        ip_s = self.wifi_mgr.ip_address if self.wifi_mgr else "192.168.4.1"
-        d.text(f"IP :{ip_s[:12]}", 4, 30, 1)
-        if self.prog_status == "RUNNING":
-            st = "RUNNING"
-        elif self.last_error == "NO CODE":
-            st = "NO CODE"
-        else:
-            st = "READY"
-        d.text(f"SYS:{st[:11]}", 4, 46, 1)
+        # Centered Bluetooth Icon (x=64, y=15..41)
+        cx, cy = 64, 28
+        is_conn = (self.bt_status == "CONN")
+
+        # Draw classic Bluetooth rune (bold 2px stem + triangles)
+        d.line(cx, cy - 11, cx, cy + 11, 1)
+        d.line(cx + 1, cy - 11, cx + 1, cy + 11, 1)
+        d.line(cx, cy - 11, cx + 7, cy - 5, 1)
+        d.line(cx + 7, cy - 5, cx - 5, cy + 5, 1)
+        d.line(cx, cy + 11, cx + 7, cy + 5, 1)
+        d.line(cx + 7, cy + 5, cx - 5, cy - 5, 1)
+
+        # Animated radiating signal bars (left & right of icon)
+        phase = 2 if is_conn else ((time.ticks_ms() // 350) % 3)
+        if phase >= 1:
+            # Inner wave
+            d.line(cx - 12, cy - 4, cx - 14, cy, 1)
+            d.line(cx - 14, cy, cx - 12, cy + 4, 1)
+            d.line(cx + 13, cy - 4, cx + 15, cy, 1)
+            d.line(cx + 15, cy, cx + 13, cy + 4, 1)
+        if phase >= 2:
+            # Outer wave
+            d.line(cx - 18, cy - 7, cx - 21, cy, 1)
+            d.line(cx - 21, cy, cx - 18, cy + 7, 1)
+            d.line(cx + 19, cy - 7, cx + 22, cy, 1)
+            d.line(cx + 22, cy, cx + 19, cy + 7, 1)
+
+        # Show Bluetooth Device Name below icon (centered)
+        name = str(getattr(self, 'dev_name', 'TEN_DEVKIT'))[:16]
+        nx = max(0, (128 - len(name) * 8) // 2)
+        d.text(name, nx, 45, 1)
+
+        # Simple non-technical status below name
+        status_txt = "CONNECTED" if is_conn else "READY TO PAIR"
+        sx = max(0, (128 - len(status_txt) * 8) // 2)
+        d.text(status_txt, sx, 55, 1)
         d.show()
 
     def render_page_script(self):
@@ -306,7 +345,7 @@ class StoreManager:
         if not d: return
         d.fill(0)
         d.fill_rect(0, 0, 128, 11, 1)
-        d.text("2/8: PROGRAM", 16, 2, 0)
+        d.text("2/9: PROGRAM", 16, 2, 0)
 
         fname = getattr(self, 'active_filename', 'app.py')
         d.text(f"FILE: {fname[:10]}", 6, 18, 1)
@@ -341,7 +380,7 @@ class StoreManager:
         if not d: return
         d.fill(0)
         d.fill_rect(0, 0, 128, 11, 1)
-        d.text("3/8: BATTERY 2S", 8, 2, 0)
+        d.text("3/9: BATTERY 2S", 8, 2, 0)
 
         d.text(f"VOLT: {self.last_volts:.2f}V", 6, 15, 1)
         if self.ina219:
@@ -373,25 +412,30 @@ class StoreManager:
         if not d: return
         d.fill(0)
         d.fill_rect(0, 0, 128, 11, 1)
-        d.text("4/8: MOTOR TEST", 8, 2, 0)
+        d.text("4/9: MOTOR TEST", 8, 2, 0)
 
         mtr_names = ["M1-LEFT", "M2-RIGHT", "M3-AUX", "M4-AUX"]
         mtr_str = mtr_names[self.motor_test_idx]
         cur0 = "> " if self.motor_cursor == 0 else "  "
-        d.text(f"{cur0}MTR:{mtr_str}", 4, 16, 1)
+        d.text(f"{cur0}MTR:{mtr_str}", 4, 14, 1)
 
         spd_val = self.motor_test_speeds[self.motor_test_spd_idx]
         cur1 = "> " if self.motor_cursor == 1 else "  "
         dir_txt = "FWD" if spd_val > 0 else "REV"
-        d.text(f"{cur1}SPD:{abs(spd_val):>3}% {dir_txt}", 4, 30, 1)
+        d.text(f"{cur1}SPD:{abs(spd_val):>3}% {dir_txt}", 4, 25, 1)
+
+        freq_val = self.motor_test_freqs[self.motor_test_freq_idx]
+        freq_str = f"{freq_val // 1000}kHz" if freq_val >= 1000 else f"{freq_val}Hz"
+        cur2 = "> " if self.motor_cursor == 2 else "  "
+        d.text(f"{cur2}FRQ:{freq_str}", 4, 36, 1)
 
         if self.motor_test_running:
-            d.fill_rect(4, 45, 120, 15, 1)
+            d.fill_rect(4, 49, 120, 13, 1)
             dots = "." * ((time.ticks_ms() // 250) % 4)
-            d.text(f"> RUNNING{dots:<3} <", 8, 49, 0)
+            d.text(f"> RUNNING{dots:<3} <", 8, 52, 0)
         else:
-            d.rect(4, 45, 120, 15, 1)
-            d.text("   STOPPED   ", 12, 49, 1)
+            d.rect(4, 49, 120, 13, 1)
+            d.text("   STOPPED   ", 12, 52, 1)
 
         d.show()
 
@@ -401,7 +445,7 @@ class StoreManager:
         if not d: return
         d.fill(0)
         d.fill_rect(0, 0, 128, 11, 1)
-        d.text("5/8: SERVO TEST", 8, 2, 0)
+        d.text("5/9: SERVO TEST", 8, 2, 0)
 
         srv_name = "S1 (D18)" if self.servo_idx == 0 else "S2 (D19)"
         cur0 = "> " if self.servo_cursor == 0 else "  "
@@ -428,7 +472,7 @@ class StoreManager:
         if not d: return
         d.fill(0)
         d.fill_rect(0, 0, 128, 11, 1)
-        d.text("6/8: SENSORS", 16, 2, 0)
+        d.text("6/9: SENSORS", 16, 2, 0)
 
         if self.sensor_view_idx == 0:
             # Multi-Sensor Triple HUD (S1, S2, S3)
@@ -474,7 +518,7 @@ class StoreManager:
         if not d: return
         d.fill(0)
         d.fill_rect(0, 0, 128, 11, 1)
-        d.text("8/8: SCREENSAVER", 0, 2, 0)
+        d.text("8/9: SCREENSAVER", 0, 2, 0)
 
         cur0 = "> " if self.saver_cursor == 0 else "  "
         d.text(f"{cur0}SAVER:", 4, 16, 1)
@@ -496,6 +540,48 @@ class StoreManager:
             d.text("BTN1: TOGGLE", 16, 50, 1)
         else:
             d.text("BTN1: SET TIMER", 4, 50, 1)
+        d.show()
+
+    def render_page_ai_mode(self):
+        """Page 8 (9/9: AI MODE): Big Animated AI Logo with RUNNING / STOP Status."""
+        d = self.display
+        if not d or self._ai_oled_override:
+            return
+        d.fill(0)
+        d.fill_rect(0, 0, 128, 11, 1)
+        d.text("9/9: AI MODE", 16, 2, 0)
+
+        # Big bold "AI" block letters (22px tall, centered x=40..88, y=17..39)
+        # Letter 'A' (x=40..59, y=17..39)
+        d.fill_rect(46, 17, 8, 4, 1)   # top bar
+        d.fill_rect(41, 21, 5, 18, 1)  # left leg
+        d.fill_rect(54, 21, 5, 18, 1)  # right leg
+        d.fill_rect(46, 28, 8, 4, 1)   # cross bar
+
+        # Letter 'I' (x=68..86, y=17..39)
+        d.fill_rect(68, 17, 18, 4, 1)  # top serif
+        d.fill_rect(74, 21, 6, 14, 1)  # stem
+        d.fill_rect(68, 35, 18, 4, 1)  # bottom serif
+
+        # Animated orbiting sparkles around "AI" when running
+        if self.ai_mode:
+            phase = (time.ticks_ms() // 250) % 4
+            pts = ((24, 20), (100, 20), (100, 36), (24, 36))
+            px, py = pts[phase]
+            d.fill_rect(px - 2, py, 5, 1, 1)
+            d.fill_rect(px, py - 2, 1, 5, 1)
+            qx, qy = pts[(phase + 2) % 4]
+            d.fill_rect(qx - 1, qy - 1, 3, 3, 1)
+
+            d.fill_rect(12, 47, 104, 14, 1)
+            if self.ai_wd_tripped:
+                d.text("STOP (WD)", 28, 50, 0)
+            else:
+                dots = "." * ((time.ticks_ms() // 250) % 4)
+                d.text(f"RUNNING{dots:<3}", 24, 50, 0)
+        else:
+            d.rect(12, 47, 104, 14, 1)
+            d.text("STOP", 48, 50, 1)
         d.show()
 
     def show_running_screen(self):
@@ -560,6 +646,8 @@ class StoreManager:
                     self.runner_game.update()
             elif self.current_page == 7:
                 self.render_page_screensaver()
+            elif self.current_page == 8:
+                self.render_page_ai_mode()
         except Exception as e:
             print("MGR: Render page error:", e)
 
@@ -573,9 +661,10 @@ class StoreManager:
             return
         pins = _MOTOR_PIN_MAP[idx]
         duty = int(abs(speed) / 100.0 * 1023)
+        freq = self.motor_test_freqs[self.motor_test_freq_idx]
         try:
-            p1 = machine.PWM(machine.Pin(pins[0]), freq=20000)
-            p2 = machine.PWM(machine.Pin(pins[1]), freq=20000)
+            p1 = machine.PWM(machine.Pin(pins[0]), freq=freq)
+            p2 = machine.PWM(machine.Pin(pins[1]), freq=freq)
             if speed > 0:
                 p1.duty(1023)
                 p2.duty(1023 - duty)
@@ -640,22 +729,192 @@ class StoreManager:
             print("MGR: Servo drive error:", e)
 
     def _stop_servo(self):
-        """Safely release PWM resources on servo pin."""
+        """Safely release PWM resources on servo pin and detach GPIO matrix."""
         if hasattr(self, '_active_servo_pwm') and self._active_servo_pwm:
+            pin = self._active_servo_pin
             try:
                 self._active_servo_pwm.duty(0)
                 self._active_servo_pwm.deinit()
             except Exception:
                 pass
+            if pin is not None:
+                try:
+                    # Reset GPIO matrix routing so LEDC channel reuse cannot drive the old pin
+                    machine.Pin(pin, machine.Pin.OUT, value=0)
+                except Exception:
+                    pass
             self._active_servo_pwm = None
             self._active_servo_pin = None
+
+    # ─────────────────────────────────────────────────────────────────────────────
+    # AI & ML Slave Command Helpers
+    # ─────────────────────────────────────────────────────────────────────────────
+
+    def _stop_ai_outputs(self):
+        """Stops all AI-mode motor, servo, and RGB outputs cleanly."""
+        for key, pair in list(self._ai_motor_pwms.items()):
+            for p in pair:
+                try:
+                    p.duty(0)
+                    p.deinit()
+                except Exception:
+                    pass
+        self._ai_motor_pwms = {}
+        for pin_num, pwm in list(self._ai_servo_pwms.items()):
+            try:
+                pwm.duty(0)
+                pwm.deinit()
+                machine.Pin(pin_num, machine.Pin.OUT, value=0)
+            except Exception:
+                pass
+        self._ai_servo_pwms = {}
+        self._stop_all_motors()
+        self._stop_servo()
+        self._ai_oled_override = False
+        try:
+            import ten
+            ten.rgb_off()
+        except Exception:
+            pass
+
+    def _ai_set_motor(self, idx, speed):
+        """Drive motor 1..4 independently in AI slave mode."""
+        m_idx = max(0, min(len(_MOTOR_PIN_MAP) - 1, int(idx) - 1))
+        pins = _MOTOR_PIN_MAP[m_idx]
+        spd = max(-100, min(100, int(speed)))
+        if m_idx not in self._ai_motor_pwms:
+            self._ai_motor_pwms[m_idx] = (
+                machine.PWM(machine.Pin(pins[0]), freq=20000),
+                machine.PWM(machine.Pin(pins[1]), freq=20000),
+            )
+        p1, p2 = self._ai_motor_pwms[m_idx]
+        duty = int(abs(spd) / 100.0 * 1023)
+        if spd > 0:
+            p1.duty(1023)
+            p2.duty(1023 - duty)
+        elif spd < 0:
+            p1.duty(1023 - duty)
+            p2.duty(1023)
+        else:
+            p1.duty(0)
+            p2.duty(0)
+
+    def _ai_set_servo(self, idx, deg):
+        """Drive servo 1 (D18) or 2 (D19) independently in AI slave mode."""
+        pin_num = hardware.S1 if int(idx) == 1 else hardware.S2
+        deg = max(0, min(180, int(deg)))
+        ns = int(1_000_000 + (deg / 180) * 1_000_000)
+        if pin_num not in self._ai_servo_pwms:
+            self._ai_servo_pwms[pin_num] = machine.PWM(machine.Pin(pin_num), freq=50)
+        pwm = self._ai_servo_pwms[pin_num]
+        try:
+            pwm.duty_ns(ns)
+        except AttributeError:
+            pwm.duty(int(1023 * ns / 20_000_000))
+
+    def _handle_ai_command(self, cmd):
+        """Process live browser AI/ML slave commands."""
+        self.ai_last_cmd_ticks = time.ticks_ms()
+        self.ai_wd_tripped = False
+        try:
+            if cmd == "AI:PING":
+                return
+            elif cmd == "AI:STOP":
+                self._stop_ai_outputs()
+                self.ai_last_cmd = "STOP"
+            elif cmd.startswith("AI:M:"):
+                parts = cmd.split(":")
+                self._ai_set_motor(int(parts[2]), int(parts[3]))
+                self.ai_last_cmd = f"M{parts[2]}:{parts[3]}"
+            elif cmd.startswith("AI:DUAL:"):
+                parts = cmd.split(":")
+                self._ai_set_motor(1, int(parts[2]))
+                self._ai_set_motor(2, int(parts[3]))
+                self.ai_last_cmd = f"DRIVE {parts[2]},{parts[3]}"
+            elif cmd.startswith("AI:OUT:"):
+                parts = cmd.split(":")
+                pin_num = hardware.M4_IN1 if int(parts[2]) == 1 else hardware.M4_IN2
+                spd = max(0, min(100, int(parts[3])))
+                pwm = self._ai_servo_pwms.get(pin_num)
+                if pwm is None:
+                    pwm = machine.PWM(machine.Pin(pin_num), freq=20000)
+                    self._ai_servo_pwms[pin_num] = pwm
+                pwm.duty(int(spd / 100.0 * 1023))
+                self.ai_last_cmd = f"OUT{parts[2]}:{spd}%"
+            elif cmd.startswith("AI:S:"):
+                parts = cmd.split(":")
+                self._ai_set_servo(int(parts[2]), int(parts[3]))
+                self.ai_last_cmd = f"S{parts[2]}:{parts[3]}deg"
+            elif cmd.startswith("AI:RGB:"):
+                rgb = cmd[7:].split(",")
+                import ten
+                ten.set_rgb(int(rgb[0]), int(rgb[1]), int(rgb[2]))
+                self.ai_last_cmd = f"RGB {rgb[0]},{rgb[1]},{rgb[2]}"
+            elif cmd.startswith("AI:BUZZ:"):
+                parts = cmd[8:].split(",")
+                freq = max(50, min(5000, int(parts[0])))
+                dur = max(10, min(300, int(parts[1])))
+                buzzer.tone(freq, dur)
+                self.ai_last_cmd = f"BUZZ {freq}Hz"
+            elif cmd.startswith("AI:OLED:"):
+                rest = cmd[8:]
+                sep = rest.find(":")
+                if sep > 0 and self.display:
+                    y_line = max(0, min(7, int(rest[:sep]))) * 8
+                    txt = rest[sep + 1:][:16]
+                    self._ai_oled_override = True
+                    self.display.fill_rect(0, y_line, 128, 8, 0)
+                    self.display.text(txt, 0, y_line, 1)
+                    self.display.show()
+                    self.ai_last_cmd = txt[:15]
+            elif cmd == "AI:CLEAR":
+                self._ai_oled_override = False
+                if self.display:
+                    self.display.fill(0)
+                    self.display.show()
+                self.ai_last_cmd = "OLED CLEAR"
+            elif cmd.startswith("AI:SN:"):
+                port = int(cmd.split(":")[2])
+                adcs = [self.adc_s1, self.adc_s2, self.adc_s3]
+                adc = adcs[port - 1] if 1 <= port <= 3 else None
+                pct = int((adc.read() * 100) / 4095) if adc else 0
+                self.write_out(f"AI_RES:SN:{port}:{pct}\n")
+            elif cmd.startswith("AI:US:"):
+                parts = cmd.split(":")
+                import ten
+                cm = ten.read_ultrasonic(int(parts[2]), int(parts[3]))
+                self.write_out(f"AI_RES:US:{cm}\n")
+            elif cmd.startswith("AI:I2C_R:"):
+                parts = cmd.split(":")
+                import ten
+                val = ten.i2c_read(int(parts[2]), int(parts[3]), int(parts[4]))
+                self.write_out(f"AI_RES:I2C:{val}\n")
+            elif cmd.startswith("AI:I2C_W:"):
+                parts = cmd.split(":")
+                import ten
+                ten.i2c_write(int(parts[2]), int(parts[3]), int(parts[4]))
+                self.ai_last_cmd = f"I2C W {parts[2]}"
+            elif cmd.startswith("AI:DW:"):
+                parts = cmd.split(":")
+                machine.Pin(int(parts[2]), machine.Pin.OUT).value(int(parts[3]))
+                self.ai_last_cmd = f"D{parts[2]}={parts[3]}"
+            elif cmd.startswith("AI:DR:"):
+                pin = int(cmd.split(":")[2])
+                val = machine.Pin(pin, machine.Pin.IN).value()
+                self.write_out(f"AI_RES:DR:{pin}:{val}\n")
+            elif cmd.startswith("AI:AR:"):
+                pin = int(cmd.split(":")[2])
+                raw = machine.ADC(machine.Pin(pin)).read()
+                self.write_out(f"AI_RES:AR:{pin}:{raw}\n")
+        except Exception as e:
+            print("MGR: AI cmd error:", e)
 
     def handle_btn2_long_press(self):
         """BTN2 Long Press (>500ms): Scroll cursor on Motor, Servo & Screensaver pages."""
         if self._in_exec or self.is_uploading:
             return
         if self.current_page == 3: # MOTOR TEST page
-            self.motor_cursor = 1 if self.motor_cursor == 0 else 0
+            self.motor_cursor = (self.motor_cursor + 1) % 3
             buzzer.tone(1400, 35)
             self.render_active_page()
         elif self.current_page == 4: # SERVO TEST page
@@ -678,6 +937,13 @@ class StoreManager:
         if self.servo_sweep_running:
             self.servo_sweep_running = False
             self._stop_servo()
+
+        # Safety: Exit AI slave mode when user manually cycles off Page 8
+        if self.ai_mode and self.current_page == 8:
+            self.ai_mode = False
+            self._stop_ai_outputs()
+            self.ai_last_cmd = "STANDBY"
+            self.write_out("AI_MODE:OFF\n")
 
         self.current_page = (self.current_page + 1) % self.total_pages
         self.render_active_page()
@@ -756,6 +1022,24 @@ class StoreManager:
             self._save_settings()
             self.render_active_page()
 
+        # Page 8: AI Mode -> Toggle Slave Listener ON/OFF
+        elif self.current_page == 8:
+            self.ai_mode = not self.ai_mode
+            if self.ai_mode:
+                if self.prog_status == "RUNNING":
+                    self.stop_prog()
+                self.ai_last_cmd = "LISTENING"
+                self.ai_last_cmd_ticks = time.ticks_ms()
+                self.ai_wd_tripped = False
+                buzzer.play_run()
+                self.write_out("AI_MODE:ON\n")
+            else:
+                self._stop_ai_outputs()
+                self.ai_last_cmd = "STANDBY"
+                buzzer.play_stop()
+                self.write_out("AI_MODE:OFF\n")
+            self.render_active_page()
+
     def handle_btn1_long_press(self):
         """BTN1 Long Press (>500ms): Contextual Option Configuration."""
         if self._in_exec or self.is_uploading:
@@ -778,11 +1062,17 @@ class StoreManager:
                 if self.motor_test_running:
                     spd = self.motor_test_speeds[self.motor_test_spd_idx]
                     self._apply_motor_test(self.motor_test_idx, spd)
-            else:
+            elif self.motor_cursor == 1:
                 self.motor_test_spd_idx = (self.motor_test_spd_idx + 1) % len(self.motor_test_speeds)
                 spd = self.motor_test_speeds[self.motor_test_spd_idx]
                 buzzer.tone(900 + abs(spd) * 8, 35)
                 if self.motor_test_running:
+                    self._apply_motor_test(self.motor_test_idx, spd)
+            else:
+                self.motor_test_freq_idx = (self.motor_test_freq_idx + 1) % len(self.motor_test_freqs)
+                buzzer.tone(1100 + self.motor_test_freq_idx * 100, 35)
+                if self.motor_test_running:
+                    spd = self.motor_test_speeds[self.motor_test_spd_idx]
                     self._apply_motor_test(self.motor_test_idx, spd)
             self.render_active_page()
 
@@ -873,9 +1163,29 @@ class StoreManager:
         """Dynamic UI refresh rate according to state."""
         now = time.ticks_ms()
 
+        # Non-blocking connection/disconnection buzzer notification (safe from BLE IRQ)
+        if self._pending_notify:
+            ev = self._pending_notify
+            self._pending_notify = None
+            if ev == "CONN":
+                buzzer.play_connect()
+            elif ev == "DISC":
+                if self.ai_mode:
+                    self.ai_mode = False
+                    self._stop_ai_outputs()
+                    self.ai_last_cmd = "STANDBY"
+                buzzer.play_disconnect()
+
         game_active = (self.current_page == 6 and self.runner_game and self.runner_game.state == "PLAYING")
-        if self.motor_test_running or self.servo_sweep_running or self._in_exec or self.is_uploading or self.prog_status == "RUNNING" or game_active:
+        if self.motor_test_running or self.servo_sweep_running or self._in_exec or self.is_uploading or self.prog_status == "RUNNING" or game_active or self.ai_mode:
             self.last_activity_ticks = now
+
+        # AI Mode safety watchdog (1.5s timeout stops motors if browser disconnects)
+        if self.ai_mode and self._ai_motor_pwms:
+            if time.ticks_diff(now, self.ai_last_cmd_ticks) > 1500:
+                self._stop_ai_outputs()
+                self.ai_wd_tripped = True
+                self.ai_last_cmd = "WD STOP"
 
         # Idle timeout for screensaver (configurable ON/OFF and duration)
         if getattr(self, 'screensaver_enabled', True) and not self.is_screensaver and not self._in_exec and not self.is_uploading and self.prog_status != "RUNNING" and not self.motor_test_running and not self.servo_sweep_running and not game_active:
@@ -921,8 +1231,8 @@ class StoreManager:
                 pin = hardware.S1 if self.servo_idx == 0 else hardware.S2
                 self._set_servo_angle(pin, int(self.servo_curr_angle))
 
-        is_fast_page = (self.current_page == 5 and not self.sensor_paused) or self.motor_test_running or self.servo_sweep_running or (self.current_page == 6)
-        refresh_rate = 50 if self.current_page == 6 else (30 if self.servo_sweep_running else (150 if is_fast_page else 500))
+        is_fast_page = (self.current_page == 0) or (self.current_page == 5 and not self.sensor_paused) or self.motor_test_running or self.servo_sweep_running or (self.current_page == 6) or (self.current_page == 8 and self.ai_mode)
+        refresh_rate = 50 if self.current_page == 6 else (30 if self.servo_sweep_running else (250 if self.current_page == 8 else (150 if is_fast_page else 500)))
 
         if time.ticks_diff(now, self.last_ui_refresh) >= refresh_rate:
             self.last_ui_refresh = now
@@ -1021,10 +1331,48 @@ class StoreManager:
 
         elif cmd == "SERIAL_ON":
             self.serial_active = True
+            if not self._serial_connected:
+                self._serial_connected = True
+                self._pending_notify = "CONN"
             self.write_out("SERIAL:ON\n")
+
+        elif cmd == "DISCONNECT":
+            self._serial_connected = False
+            self._pending_notify = "DISC"
 
         elif cmd == "PAGE":
             self.handle_btn2_page_cycle()
+
+        elif cmd == "AI_MODE:ON":
+            if self.prog_status == "RUNNING":
+                self.stop_prog()
+            self.ai_mode = True
+            self.current_page = 8
+            self.is_screensaver = False
+            self.ai_last_cmd = "LISTENING"
+            self.ai_last_cmd_ticks = time.ticks_ms()
+            self.ai_wd_tripped = False
+            self._ai_oled_override = False
+            buzzer.play_run()
+            self.write_out("AI_MODE:ON\n")
+            self.render_active_page()
+
+        elif cmd == "AI_MODE:OFF":
+            self.ai_mode = False
+            self._stop_ai_outputs()
+            self.ai_last_cmd = "STANDBY"
+            buzzer.play_stop()
+            self.write_out("AI_MODE:OFF\n")
+            self.render_active_page()
+
+        elif cmd.startswith("AI:"):
+            if not self.ai_mode:
+                if self.prog_status == "RUNNING":
+                    self.stop_prog()
+                self.ai_mode = True
+                self.current_page = 8
+                self.is_screensaver = False
+            self._handle_ai_command(cmd)
 
         elif cmd.startswith("BEGIN_UPLOAD"):
             # Format: BEGIN_UPLOAD:total_lines:filename
