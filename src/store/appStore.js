@@ -20,7 +20,8 @@ const useAppStore = create((set) => ({
     pct: 0,    // Battery Percentage (0-100%)
     ma: 0.0,   // Current in mA
     p: 0.0,    // Power in Watts
-    b: 0       // Alias for percentage
+    b: 0,      // Alias for percentage
+    chg: false // Charging state
   },
 
   // Terminal logs (capped at 200 entries)
@@ -52,13 +53,14 @@ const useAppStore = create((set) => ({
     const ma = newTelemetry.ma !== undefined ? Number(newTelemetry.ma) : (newTelemetry.i !== undefined ? Number(newTelemetry.i) : cur.ma);
     const p = newTelemetry.p !== undefined ? Number(newTelemetry.p) : (ma > 0 && v > 0 ? Number((v * (ma / 1000.0)).toFixed(2)) : cur.p);
     const b = pct;
+    const chg = newTelemetry.chg !== undefined ? Boolean(newTelemetry.chg) : Boolean(cur.chg);
 
-    if (cur.v === v && cur.pct === pct && cur.ma === ma && cur.p === p && cur.b === b) {
+    if (cur.v === v && cur.pct === pct && cur.ma === ma && cur.p === p && cur.b === b && cur.chg === chg) {
       return state;
     }
 
     return {
-      telemetry: { v, pct, ma, p, b }
+      telemetry: { v, pct, ma, p, b, chg }
     };
   }),
 

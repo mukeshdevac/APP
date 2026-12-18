@@ -4,6 +4,7 @@ import { connectionManager } from '../utils/ConnectionManager';
 import { ThemeProvider } from './providers/ThemeProvider';
 import ToastContainer from '../components/ui/ToastContainer';
 import LoadingSpinner from '../components/ui/LoadingSpinner';
+import TurboChargingOverlay from '../components/common/TurboChargingOverlay';
 import ErrorBoundary from '../components/common/ErrorBoundary';
 import Header from '../components/layout/Header';
 import useAppStore from '../store/appStore';
@@ -275,6 +276,9 @@ function App() {
           </div>
         </ErrorBoundary>
       </Suspense>
+
+      {/* 2-Second Turbo Charging Animation Overlay */}
+      <TurboChargingOverlay isConnected={isConnected} telemetry={telemetry} />
 
       {/* Global Toast Notification System */}
       <ToastContainer />

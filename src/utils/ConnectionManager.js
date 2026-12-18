@@ -333,7 +333,8 @@ export class ConnectionManager {
             const isPowerRelated = cleanLine.includes('POWER:') ||
                 /\b[VIBP]=[-\d.]+/i.test(cleanLine) ||
                 /B=\d+/i.test(cleanLine) ||
-                /"(?:v|pct|ma|p)"\s*:/i.test(cleanLine) ||
+                /CHG=[01]/i.test(cleanLine) ||
+                /"(?:v|pct|ma|p|chg)"\s*:/i.test(cleanLine) ||
                 /^[\s,]*[\d.]+\}\s*$/.test(cleanLine);
 
             if (isPowerRelated) {
@@ -353,6 +354,7 @@ export class ConnectionManager {
                                 if (d.ma !== undefined) update.ma = Number(d.ma);
                                 else if (d.i !== undefined) update.ma = Number(d.i);
                                 if (d.p !== undefined) update.p = Number(d.p);
+                                if (d.chg !== undefined) update.chg = Boolean(Number(d.chg));
                                 if (update.pct !== undefined) update.b = update.pct;
                                 this.onTelemetryUpdate(update);
                             }
@@ -365,8 +367,9 @@ export class ConnectionManager {
                     const iMatch = cleanLine.match(/I=([-\d.]+)/i);
                     const pMatch = cleanLine.match(/P=([-\d.]+)/i);
                     const bMatch = cleanLine.match(/B=([-\d]+)/i);
+                    const chgMatch = cleanLine.match(/CHG=([01])/i);
 
-                    if (vMatch || iMatch || pMatch || bMatch) {
+                    if (vMatch || iMatch || pMatch || bMatch || chgMatch) {
                         const update = {};
                         if (vMatch) update.v = parseFloat(vMatch[1]);
                         if (iMatch) update.ma = parseFloat(iMatch[1]);
@@ -376,6 +379,7 @@ export class ConnectionManager {
                             update.pct = pct;
                             update.b = pct;
                         }
+                        if (chgMatch) update.chg = chgMatch[1] === '1';
                         if (this.onTelemetryUpdate) {
                             this.onTelemetryUpdate(update);
                         }
@@ -385,9 +389,9 @@ export class ConnectionManager {
                 // Strip power/battery telemetry parts from cleanLine
                 const stripped = cleanLine
                     .replace(/POWER:\s*\{[^}]*\}/gi, '')
-                    .replace(/POWER:\s*V=[-\d.]+,?I=[-\d.]+,?P=[-\d.]+,?B=\d+/gi, '')
+                    .replace(/POWER:\s*V=[-\d.]+,?I=[-\d.]+,?P=[-\d.]+,?B=\d+(?:,?CHG=[01])?/gi, '')
                     .replace(/POWER:[^\s,]*/gi, '')
-                    .replace(/\{[^{}]*"(?:v|pct|ma|p|b)"\s*:[^{}]*\}/gi, '')
+                    .replace(/\{[^{}]*"(?:v|pct|ma|p|b|chg)"\s*:[^{}]*\}/gi, '')
                     .replace(/(?:^|[,;\s])(?:V=[-\d.]+|I=[-\d.]+|P=[-\d.]+|B=\d+)+/gi, '')
                     .replace(/^[\s,]*[\d.]+\}\s*$/g, '')
                     .replace(/(?:^|[,;\s])"(?:v|pct|ma|p|b)"\s*:\s*[\d.]+/gi, '')

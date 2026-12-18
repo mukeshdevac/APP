@@ -84,10 +84,12 @@ const Header = ({ isConnected, setIsConnected, view, setView, uploadProgress, on
     const battPct = telemetry?.pct !== undefined ? telemetry.pct : (telemetry?.b !== undefined ? telemetry.b : 0);
     const battMa = telemetry?.ma || 0;
     const battPower = telemetry?.p || 0;
-    const isLowBatt = isConnected && battVolts > 4.5 && battVolts < 6.8;
+    const isCharging = isConnected && (Boolean(telemetry?.chg) || battMa < -35);
+    const isLowBatt = isConnected && !isCharging && battVolts > 4.5 && battVolts < 6.8;
 
     const getBattColor = () => {
         if (!isConnected) return 'var(--text-muted)';
+        if (isCharging) return '#22d3ee'; // intelligent charging cyan
         if (battPct > 50) return '#10b981'; // vibrant green
         if (battPct >= 20) return '#f59e0b'; // amber
         return '#ef4444'; // critical red
@@ -154,7 +156,7 @@ const Header = ({ isConnected, setIsConnected, view, setView, uploadProgress, on
                                 alignItems: 'center',
                                 gap: '8px',
                                 background: showBattTooltip ? 'rgba(255, 255, 255, 0.1)' : 'rgba(255, 255, 255, 0.05)',
-                                border: `1px solid ${isLowBatt ? '#ef4444' : (showBattTooltip ? 'rgba(255, 255, 255, 0.22)' : 'rgba(255, 255, 255, 0.12)')}`,
+                                border: `1px solid ${isLowBatt ? '#ef4444' : (isCharging ? 'rgba(34, 211, 238, 0.5)' : (showBattTooltip ? 'rgba(255, 255, 255, 0.22)' : 'rgba(255, 255, 255, 0.12)'))}`,
                                 padding: '6px 12px',
                                 borderRadius: '10px',
                                 cursor: 'pointer',
@@ -198,10 +200,11 @@ const Header = ({ isConnected, setIsConnected, view, setView, uploadProgress, on
                                     <span style={{ fontSize: '0.85rem', fontWeight: '800', color: battColor }}>
                                         {battPct}%
                                     </span>
+                                    {isCharging && <Zap size={12} color="#22d3ee" fill="#22d3ee" />}
                                     {isLowBatt && <AlertTriangle size={12} color="#ef4444" />}
                                 </div>
-                                <span style={{ fontSize: '0.68rem', color: 'var(--text-muted)', fontWeight: '600' }}>
-                                    {battVolts > 0 ? `${battVolts.toFixed(1)}V` : '2S Pack'}
+                                <span style={{ fontSize: '0.68rem', color: isCharging ? '#22d3ee' : 'var(--text-muted)', fontWeight: '600' }}>
+                                    {isCharging ? (battPct >= 99 ? 'Charged' : 'Charging') : (battVolts > 0 ? `${battVolts.toFixed(1)}V` : '2S Pack')}
                                 </span>
                             </div>
                         </div>
@@ -245,8 +248,8 @@ const Header = ({ isConnected, setIsConnected, view, setView, uploadProgress, on
                                         height: '12px'
                                     }} />
 
-                                    <div style={{ fontWeight: '800', borderBottom: '1px solid rgba(255,255,255,0.1)', paddingBottom: '4px', color: battColor, display: 'flex', justifyContent: 'space-between' }}>
-                                        <span>2S Li-ion Battery</span>
+                                    <div style={{ fontWeight: '800', borderBottom: '1px solid rgba(255,255,255,0.1)', paddingBottom: '4px', color: battColor, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                                        <span>{isCharging ? '⚡ Charging (2S)' : '2S Li-ion Battery'}</span>
                                         <span>{battPct}%</span>
                                     </div>
                                     <div style={{ display: 'flex', justifyContent: 'space-between' }}>

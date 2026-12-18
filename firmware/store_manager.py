@@ -1,3 +1,4 @@
+
 """
 TEN Robotics - Store Manager & System Lifecycle for ESP32 DevKit V1 (PCB V2)
 Integrates Original Logo Boot Screen, 7-Page Multi-Screen UI, Always-On BLE with NUS & LOF,
@@ -52,6 +53,15 @@ class StoreManager:
         self._smooth_volts        = None
         self._smooth_ma           = None
         self._batt_initialized    = False
+        self.is_charging          = False
+        self.is_full_charged      = False
+        self._chg_prev_volts      = None
+        self._chg_peak_volts      = 0.0
+        self._chg_rise_count      = 0
+        self._chg_fall_count      = 0
+        self._chg_anim_start      = 0
+        self._chg_anim_until      = 0
+        self._hw_active_until     = 0
         self.dev_name             = "TEN_DEVKIT"
 
         # Active Python File Name
@@ -383,7 +393,13 @@ class StoreManager:
         d.text("3/9: BATTERY 2S", 8, 2, 0)
 
         d.text(f"VOLT: {self.last_volts:.2f}V", 6, 15, 1)
-        if self.ina219:
+        if self.is_charging:
+            chg_lbl = "FULL" if self.is_full_charged else "CHARGING"
+            if self.ina219:
+                d.text(f"{chg_lbl} {int(self.last_ma)}mA", 6, 26, 1)
+            else:
+                d.text(f"STATE: {chg_lbl}", 6, 26, 1)
+        elif self.ina219:
             d.text(f"CURR: {int(self.last_ma)} mA", 6, 26, 1)
         else:
             d.text("CURR: N/A", 6, 26, 1)
@@ -396,14 +412,80 @@ class StoreManager:
             d.rect(82, 36, 40, 11, 1)
             d.text(" OFF", 84, 38, 1)
 
-        # Graphic Battery Bar
+        # Graphic Battery Bar (animated pulse when actively charging)
         d.rect(6, 51, 74, 10, 1)
         d.rect(80, 53, 3, 6, 1)
-        fill_w = int((max(0, min(100, self.last_pct)) / 100.0) * 70)
+        disp_pct = self.last_pct
+        if self.is_charging and not self.is_full_charged:
+            anim = ((time.ticks_ms() // 450) % 4) * 8
+            disp_pct = min(100, self.last_pct + anim)
+        fill_w = int((max(0, min(100, disp_pct)) / 100.0) * 70)
         if fill_w > 0:
             d.fill_rect(8, 53, fill_w, 6, 1)
         pct_s = f"{self.last_pct}%"
         d.text(pct_s, 88, 52, 1)
+        d.show()
+
+    def render_charging_anim(self):
+        """3-second centered horizontal anime-style hyper-speed thunderbolt animation (flipped)."""
+        d = self.display
+        if not d: return
+        now = time.ticks_ms()
+        elapsed = max(0, time.ticks_diff(now, self._chg_anim_start))
+        p = min(1.0, elapsed / 4000.0)
+        # Slow-to-hyper-fast horizontal acceleration
+        ease = p * p * (0.2 + 0.8 * p)
+        tick = int(elapsed // (85 - int(ease * 60)))
+
+        # Brief anime lightning-impact flash at hyper-speed peak
+        flash = (0.78 <= p <= 0.85)
+        bg = 1 if flash else 0
+        fg = 0 if flash else 1
+        d.fill(bg)
+
+        bx, by = 64, 24
+
+        # Horizontal hyper-speed anime transition streaks (right-to-left)
+        num_lines = 5 + int(ease * 12)
+        for i in range(num_lines):
+            ly = 4 + ((i * 7 + tick * 2) % 43)
+            llen = int(16 + ease * 58)
+            lx = int(128 - ((tick * (9 + int(ease * 22)) + i * 31) % (128 + llen)))
+            d.hline(max(0, lx), ly, min(llen, 128 - max(0, lx)), fg)
+
+        # Horizontal energy beam sweep behind the centered bolt
+        if ease > 0.15:
+            beam_w = int(20 + ease * 108)
+            d.hline(max(0, bx - beam_w // 2), by, min(128, beam_w), fg)
+
+        # Centered Horizontal Thunderbolt (flipped: pointing right -> left)
+        jx = ((tick % 3) - 1) if ease > 0.45 else 0
+        jy = (((tick + 1) % 3) - 1) if ease > 0.65 else 0
+        cx, cy = bx + jx, by + jy
+
+        # Solid filled classic horizontal Thunderbolt (pointing right -> left)
+        for dy in range(-11, 1):
+            t = 11 + dy
+            xl = cx + 2 - int(t * 0.55)
+            xr = cx + 2 + int(t * 2.1)
+            d.hline(xl, cy + dy, max(1, xr - xl), fg)
+        for dy in range(0, 12):
+            t = 11 - dy
+            xl = cx - 2 - int(t * 2.1)
+            xr = cx - 2 + int(t * 0.55)
+            d.hline(xl, cy + dy, max(1, xr - xl), fg)
+
+        # Horizontal electric spark arcs crackling off top & bottom
+        if ease > 0.3:
+            side = -1 if (tick % 2 == 0) else 1
+            d.line(cx + 10, cy + side * 7, cx, cy + side * 14, fg)
+            d.line(cx, cy + side * 14, cx - 12, cy + side * 9, fg)
+
+        # Bottom charging HUD bar
+        d.fill_rect(0, 51, 128, 13, fg)
+        lbl = f"CHARGING {self.last_pct}%"
+        lx = max(2, (128 - len(lbl) * 8) // 2)
+        d.text(lbl, lx, 54, bg)
         d.show()
 
     def render_page_motor_test(self):
@@ -1187,6 +1269,19 @@ class StoreManager:
                 self.ai_wd_tripped = True
                 self.ai_last_cmd = "WD STOP"
 
+        # Charging animation takes priority even if screensaver was running
+        if self._chg_anim_until and not self._in_exec and not self.is_uploading:
+            if time.ticks_diff(self._chg_anim_until, now) > 0:
+                if time.ticks_diff(now, self.last_ui_refresh) >= 50:
+                    self.last_ui_refresh = now
+                    self.render_charging_anim()
+                return
+            else:
+                self._chg_anim_until = 0
+                self.is_screensaver = False
+                self.last_activity_ticks = now
+                self.render_active_page()
+
         # Idle timeout for screensaver (configurable ON/OFF and duration)
         if getattr(self, 'screensaver_enabled', True) and not self.is_screensaver and not self._in_exec and not self.is_uploading and self.prog_status != "RUNNING" and not self.motor_test_running and not self.servo_sweep_running and not game_active:
             timeout_ms = self.screensaver_timeout_options[self.screensaver_timeout_idx]
@@ -1564,17 +1659,82 @@ class StoreManager:
                 self.last_pct   = pct
                 self.last_ma    = current_ma
 
-                # Low-Battery Warning Alarm for 2S Li-ion:
-                if self.low_batt_alarm_enabled and 4.5 < volts < 6.8:
+                # Intelligent Multi-Signal Charger Detection (2S Li-ion + INA219)
+                was_charging = self.is_charging
+                prev_v = self._chg_prev_volts
+                dv = (raw_volts - prev_v) if prev_v is not None else 0.0
+                self._chg_prev_volts = raw_volts
+
+                if dv >= 0.012:
+                    self._chg_rise_count = min(10, self._chg_rise_count + 1)
+                    self._chg_fall_count = 0
+                elif dv <= -0.015:
+                    self._chg_fall_count = min(10, self._chg_fall_count + 1)
+                    self._chg_rise_count = 0
+                else:
+                    self._chg_rise_count = max(0, self._chg_rise_count - 1)
+                    self._chg_fall_count = max(0, self._chg_fall_count - 1)
+
+                idle_hw = (
+                    self.prog_status != "RUNNING"
+                    and not self.motor_test_running
+                    and not self.servo_sweep_running
+                    and not self.ai_mode
+                )
+                if not idle_hw:
+                    self._hw_active_until = time.ticks_add(now, 12000)
+                in_cooldown = self._hw_active_until and time.ticks_diff(self._hw_active_until, now) > 0
+
+                # Signal 1: Direct charge current into battery (negative or high idle positive depending on shunt polarity)
+                if self.ina219 and (raw_ma < -35.0 or (idle_hw and raw_ma > 320.0)):
+                    self.is_charging = True
+                # Signal 2: Float full voltage (>= 8.38V) or voltage jump when no INA219 and not in motor-recovery cooldown
+                elif raw_volts >= 8.38 or (not self.ina219 and not in_cooldown and prev_v is not None and dv >= 0.14):
+                    self.is_charging = True
+                # Signal 3: Sustained upward voltage trend when no INA219 and not in motor-recovery cooldown
+                elif not self.ina219 and not in_cooldown and self._chg_rise_count >= 3 and raw_volts > 6.5:
+                    self.is_charging = True
+                # Unplug / Discharge Debounce
+                elif self.is_charging:
+                    low_idle_curr = idle_hw and (-5.0 <= raw_ma < 260.0) and raw_volts < 8.34
+                    discharging_curr = (not self.ina219) or (raw_ma >= -5.0 and (not idle_hw or raw_ma < 260.0))
+                    dropped_from_peak = (self._chg_peak_volts - raw_volts) >= 0.12
+                    if low_idle_curr and self._chg_fall_count >= 1:
+                        self.is_charging = False
+                    elif discharging_curr and ((dropped_from_peak and raw_volts < 8.30) or (self._chg_fall_count >= 3 and raw_volts < 8.28)):
+                        self.is_charging = False
+
+                if self.is_charging:
+                    if raw_volts > self._chg_peak_volts:
+                        self._chg_peak_volts = raw_volts
+                    self.is_full_charged = (volts >= 8.36 and abs(raw_ma) < 45.0)
+                else:
+                    self._chg_peak_volts = 0.0
+                    self.is_full_charged = False
+
+                if not was_charging and self.is_charging:
+                    self._chg_anim_start = now
+                    self._chg_anim_until = time.ticks_add(now, 4000)
+                    self.is_screensaver = False
+                    self.last_activity_ticks = now
+                    if not self._in_exec and not self.ai_mode:
+                        try:
+                            buzzer.play_connect()
+                        except Exception:
+                            pass
+
+                # Low-Battery Warning Alarm for 2S Li-ion (suppressed while charging):
+                if not self.is_charging and self.low_batt_alarm_enabled and 4.5 < volts < 6.8:
                     if time.ticks_diff(now, self.last_low_batt_beep) > 12000:
                         self.last_low_batt_beep = now
                         buzzer.tone(440, 50)
                         time.sleep_ms(30)
                         buzzer.tone(440, 50)
 
+                chg_int = 1 if self.is_charging else 0
                 # Send Dual Telemetry format for universal App compatibility
-                telemetry_json = f"POWER:{{\"v\":{volts},\"pct\":{pct},\"ma\":{current_ma},\"p\":{power_w}}}\n"
-                telemetry_raw  = f"POWER:V={volts},I={current_ma},P={power_w},B={pct}\n"
+                telemetry_json = f"POWER:{{\"v\":{volts},\"pct\":{pct},\"ma\":{current_ma},\"p\":{power_w},\"chg\":{chg_int}}}\n"
+                telemetry_raw  = f"POWER:V={volts},I={current_ma},P={power_w},B={pct},CHG={chg_int}\n"
                 
                 self.write_out(telemetry_json)
                 self.write_out(telemetry_raw)
@@ -1623,9 +1783,14 @@ class StoreManager:
         self.write_out("STATUS:STOPPED\n")
         print("MGR: Program Execution Stopped.")
 
-        # Safety reset for motor and output pins immediately
+        # Safety reset for motor, servo, and RGB LED outputs immediately
         self._stop_all_motors()
         self._stop_servo()
+        try:
+            import ten
+            ten.rgb_off()
+        except Exception:
+            pass
 
         # Hold current display contents (e.g. error message) before restoring default UI
         if hold_display_ms > 0:

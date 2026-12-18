@@ -1633,26 +1633,31 @@ const IDE = ({ project, onBack, isConnected, uploadProgress = 0, onUpload, logs,
 
                                     {/* Right Actions */}
                                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: '80px', justifyContent: 'flex-end', marginLeft: 'auto', zIndex: 2 }}>
-                                        {/* Battery Percentage Only - Kept strictly on Serial Monitor */}
+                                        {/* Battery Percentage & Charging Badge - Kept strictly on Serial Monitor */}
                                         {sidebarTab === 'monitor' && (
                                             <div
-                                                title={telemetry?.v ? `Battery: ${telemetry?.pct ?? 0}% (${telemetry.v.toFixed(2)}V)` : `Battery: ${telemetry?.pct ?? 0}%`}
+                                                title={telemetry?.v ? `Battery: ${telemetry?.pct ?? 0}% (${telemetry.v.toFixed(2)}V)${telemetry?.chg ? ' - Charging' : ''}` : `Battery: ${telemetry?.pct ?? 0}%`}
                                                 style={{
                                                     display: 'flex',
                                                     alignItems: 'center',
                                                     gap: '5px',
                                                     padding: '4px 10px',
                                                     borderRadius: '999px',
-                                                    background: '#FFFFFF',
-                                                    border: '1px solid #E2E8F0',
+                                                    background: telemetry?.chg ? '#ECFEFF' : '#FFFFFF',
+                                                    border: `1px solid ${telemetry?.chg ? '#06B6D4' : '#E2E8F0'}`,
                                                     fontSize: '0.74rem',
                                                     fontWeight: '700',
-                                                    color: (telemetry?.pct ?? 0) > 20 ? '#059669' : '#DC2626',
+                                                    color: telemetry?.chg ? '#0891B2' : ((telemetry?.pct ?? 0) > 20 ? '#059669' : '#DC2626'),
                                                     boxShadow: '0 1px 2px rgba(0,0,0,0.03)'
                                                 }}
                                             >
-                                                <Battery size={14} color={(telemetry?.pct ?? 0) > 20 ? '#059669' : '#DC2626'} />
+                                                {telemetry?.chg ? (
+                                                    <Zap size={13} color="#0891B2" fill="#0891B2" />
+                                                ) : (
+                                                    <Battery size={14} color={(telemetry?.pct ?? 0) > 20 ? '#059669' : '#DC2626'} />
+                                                )}
                                                 <span>{(telemetry?.pct !== undefined && telemetry?.pct > 0) ? `${telemetry.pct}%` : (isConnected ? '100%' : '0%')}</span>
+                                                {telemetry?.chg && <span style={{ fontSize: '0.68rem' }}>CHG</span>}
                                             </div>
                                         )}
 

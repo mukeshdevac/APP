@@ -437,6 +437,11 @@ def set_rgb(r, g, b):
 def rgb_off():
     """Turns off onboard WS2812B RGB LED."""
     set_rgb(0, 0, 0)
+    try:
+        time.sleep_ms(2)
+        set_rgb(0, 0, 0)
+    except Exception:
+        pass
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -474,10 +479,14 @@ else:
     display = DisplayWrapper(None)
 
 def stop_all():
-    """Immediately stops all motors, PWM channels, and servos."""
+    """Immediately stops all motors, PWM channels, servos, and RGB LED."""
     if store_manager and store_manager.manager:
         store_manager.manager._stop_all_motors()
         store_manager.manager._stop_servo()
+    try:
+        rgb_off()
+    except Exception:
+        pass
 
 def is_running():
     """Polls Physical Buttons, Serial, BLE & WiFi to safely interrupt execution and keep the OS responsive."""
